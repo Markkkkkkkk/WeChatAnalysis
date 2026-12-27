@@ -19,6 +19,7 @@ const (
 	FormatChatLab      = "chatlab"
 	FormatChatLabJSONL = "chatlab-jsonl"
 	FormatChatlog      = "chatlog"
+	FormatMoect        = "moect"
 )
 
 // ParsedMessage wraps a normalized message with optional local media file path to ingest.
@@ -95,14 +96,22 @@ func DetectFileFormat(filePath string) (string, error) {
 		return "", fmt.Errorf("empty input file: %s", filePath)
 	}
 
-	if ext == ".jsonl" {
-		return FormatChatLabJSONL, nil
-	}
-
-	// Check if first line is a complete JSON object followed by another line -> JSONL
 	if strings.HasPrefix(firstLine, "{") && strings.HasSuffix(firstLine, "}") {
 		var probe map[string]any
 		if json.Unmarshal([]byte(firstLine), &probe) == nil {
+			if metaRaw, ok := probe["metadata"].(map[string]any); ok {
+				if app, _ := metaRaw["application"].(string); strings.EqualFold(app, "Moect") {
+					return FormatMoect, nil
+				}
+			}
+			if _, ok := probe["sender_wxid"]; ok {
+				if _, ok2 := probe["create_time"]; ok2 {
+					return FormatMoect, nil
+				}
+			}
+			if ext == ".jsonl" {
+				return FormatChatLabJSONL, nil
+			}
 			if _, ok := probe["chatlab"]; ok {
 				if sc.Scan() && strings.TrimSpace(sc.Text()) != "" {
 					return FormatChatLabJSONL, nil
@@ -116,6 +125,10 @@ func DetectFileFormat(filePath string) (string, error) {
 				return FormatChatlog, nil
 			}
 		}
+	}
+
+	if ext == ".jsonl" {
+		return FormatChatLabJSONL, nil
 	}
 
 	if strings.HasPrefix(firstLine, "[") {

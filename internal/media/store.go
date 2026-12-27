@@ -47,8 +47,9 @@ func (s *Store) IngestFile(srcPath, kind, origName string, durationSec int) (*mo
 		return nil, false, fmt.Errorf("stat media %s: %w", srcPath, err)
 	}
 
+	buf := make([]byte, 256*1024)
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	if _, err := io.CopyBuffer(h, f, buf); err != nil {
 		return nil, false, fmt.Errorf("hash media %s: %w", srcPath, err)
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
@@ -96,15 +97,10 @@ func (s *Store) IngestFile(srcPath, kind, origName string, durationSec int) (*mo
 		return nil, false, fmt.Errorf("create temp media %s: %w", tmpPath, err)
 	}
 
-	if _, err := io.Copy(tmpFile, f); err != nil {
+	if _, err := io.CopyBuffer(tmpFile, f, buf); err != nil {
 		tmpFile.Close()
 		_ = os.Remove(tmpPath)
 		return nil, false, fmt.Errorf("copy media %s: %w", srcPath, err)
-	}
-	if err := tmpFile.Sync(); err != nil {
-		tmpFile.Close()
-		_ = os.Remove(tmpPath)
-		return nil, false, fmt.Errorf("sync media %s: %w", tmpPath, err)
 	}
 	if err := tmpFile.Close(); err != nil {
 		_ = os.Remove(tmpPath)

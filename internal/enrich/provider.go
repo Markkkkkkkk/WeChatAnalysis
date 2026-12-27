@@ -35,6 +35,23 @@ type Provider interface {
 	Close() error
 }
 
+type BatchItem struct {
+	FilePath string
+	OrigName string
+}
+
+type BatchItemResult struct {
+	Result *Result
+	Err    error
+}
+
+// BatchProvider is an optional interface for GPU workers that process multiple items in one forward pass.
+type BatchProvider interface {
+	Provider
+	BatchSize() int
+	ProcessBatch(ctx context.Context, items []BatchItem) ([]BatchItemResult, error)
+}
+
 // --- Mock Providers (deterministic offline testing) ---
 
 type MockASRProvider struct{}
@@ -158,6 +175,93 @@ func NewJSONLWorkerProvider(name, pythonBin, scriptPath string, extraArgs []stri
 }
 
 func (p *JSONLWorkerProvider) Name() string { return p.providerName }
+
+func (p *JSONLWorkerProvider) BatchSize() int {
+	if p.providerName == "funasr" {
+		return 8
+	}
+	return 1
+}
+
+func (p *JSONLWorkerProvider) ProcessBatch(ctx context.Context, items []BatchItem) ([]BatchItemResult, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	if len(items) == 1 || p.BatchSize() <= 1 {
+		out := make([]BatchItemResult, len(items))
+		for i, it := range items {
+			res, err := p.Process(ctx, it.FilePath, it.OrigName)
+			out[i] = BatchItemResult{Result: res, Err: err}
+		}
+		return out, nil
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if err := p.ensureStarted(); err != nil {
+		return nil, err
+	}
+	payloadItems := make([]map[string]string, len(items))
+	for i, it := range items {
+		absPath, err := filepath.Abs(it.FilePath)
+		if err != nil {
+			absPath = it.FilePath
+		}
+		payloadItems[i] = map[string]string{
+			"path":      absPath,
+			"orig_name": it.OrigName,
+		}
+	}
+	reqBytes, _ := json.Marshal(map[string]any{"items": payloadItems})
+	if _, err := p.stdin.Write(append(reqBytes, '\n')); err != nil {
+		_ = p.closeLocked()
+		return nil, fmt.Errorf("write worker batch request: %w", err)
+	}
+	if !p.stdout.Scan() {
+		scanErr := p.stdout.Err()
+		_ = p.closeLocked()
+		if scanErr != nil {
+			return nil, fmt.Errorf("read worker batch response: %w", scanErr)
+		}
+		return nil, fmt.Errorf("worker %s exited unexpectedly", p.providerName)
+	}
+	var resp struct {
+		OK      bool              `json:"ok"`
+		Error   string            `json:"error"`
+		Results []json.RawMessage `json:"results"`
+	}
+	if err := json.Unmarshal(p.stdout.Bytes(), &resp); err != nil {
+		return nil, fmt.Errorf("invalid worker batch json: %w", err)
+	}
+	if !resp.OK {
+		return nil, fmt.Errorf("worker %s batch error: %s", p.providerName, resp.Error)
+	}
+	if len(resp.Results) != len(items) {
+		return nil, fmt.Errorf("worker %s batch length mismatch: expected %d, got %d", p.providerName, len(items), len(resp.Results))
+	}
+
+	out := make([]BatchItemResult, len(items))
+	for i, raw := range resp.Results {
+		var itemResp struct {
+			OK    bool   `json:"ok"`
+			Text  string `json:"text"`
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(raw, &itemResp); err != nil {
+			out[i] = BatchItemResult{Err: fmt.Errorf("invalid item json: %w", err)}
+			continue
+		}
+		if !itemResp.OK {
+			out[i] = BatchItemResult{Err: fmt.Errorf("worker %s error: %s", p.providerName, itemResp.Error)}
+			continue
+		}
+		out[i] = BatchItemResult{
+			Result: &Result{Text: strings.TrimSpace(itemResp.Text), JSON: string(raw)},
+		}
+	}
+	return out, nil
+}
 
 func (p *JSONLWorkerProvider) ensureStarted() error {
 	if p.cmd != nil {
@@ -412,9 +516,17 @@ func (v *VideoASRProvider) Process(ctx context.Context, filePath, origName strin
 	tmpWav := filepath.Join(os.TempDir(), fmt.Sprintf("wechat_archive_vid_%d.wav", time.Now().UnixNano()))
 	defer os.Remove(tmpWav)
 
-	cmd := exec.CommandContext(ctx, ffmpeg, "-y", "-i", filePath, "-vn", "-ac", "1", "-ar", "16000", tmpWav)
+	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", filePath, "-vn", "-ac", "1", "-ar", "16000", tmpWav)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("ffmpeg extract audio failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		msg := strings.TrimSpace(string(out))
+		lower := strings.ToLower(msg)
+		if strings.Contains(lower, "does not contain any stream") || strings.Contains(lower, "matches no streams") {
+			return &Result{Text: "(无音轨视频)", JSON: `{"no_audio":true,"provider":"ffmpeg"}`}, nil
+		}
+		return nil, fmt.Errorf("ffmpeg extract audio failed: %w (%s)", err, msg)
+	}
+	if info, err := os.Stat(tmpWav); err != nil || info.Size() <= 44 {
+		return &Result{Text: "(无音轨视频)", JSON: `{"no_audio":true,"provider":"ffmpeg"}`}, nil
 	}
 	return v.ASR.Process(ctx, tmpWav, origName)
 }

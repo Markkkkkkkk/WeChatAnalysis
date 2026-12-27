@@ -20,8 +20,9 @@ func (s *Store) RebuildFTSIndex() error {
 		return fmt.Errorf("clear messages_fts: %w", err)
 	}
 	if _, err := tx.Exec(`
-INSERT INTO messages_fts (conversation_id, month, server_id, sender_name, content, asr_text, ocr_text, doc_text)
+INSERT INTO messages_fts (rowid, conversation_id, month, server_id, sender_name, content, asr_text, ocr_text, doc_text)
 SELECT
+	m.id,
 	m.conversation_id,
 	m.month,
 	m.server_id,
@@ -60,14 +61,25 @@ func (s *Store) EnsureFTSPopulated() error {
 	return nil
 }
 
-// SyncFTSMessage incrementally updates one message row in messages_fts.
+// SyncFTSMessage incrementally updates one message row in messages_fts using O(log N) rowid lookup.
 func (s *Store) SyncFTSMessage(convID, serverID string) error {
-	if _, err := s.db.Exec(`DELETE FROM messages_fts WHERE conversation_id = ? AND server_id = ?`, convID, serverID); err != nil {
+	var msgID int64
+	if err := s.db.QueryRow(`SELECT id FROM messages WHERE conversation_id = ? AND server_id = ?`, convID, serverID).Scan(&msgID); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`
-INSERT INTO messages_fts (conversation_id, month, server_id, sender_name, content, asr_text, ocr_text, doc_text)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`DELETE FROM messages_fts WHERE rowid = ?`, msgID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+INSERT INTO messages_fts (rowid, conversation_id, month, server_id, sender_name, content, asr_text, ocr_text, doc_text)
 SELECT
+	m.id,
 	m.conversation_id,
 	m.month,
 	m.server_id,
@@ -82,9 +94,11 @@ LEFT JOIN media_tasks tasr ON tasr.media_sha256 = m.media_sha256 AND tasr.task_t
 LEFT JOIN media_tasks tvasr ON tvasr.media_sha256 = m.media_sha256 AND tvasr.task_type = 'video_asr' AND tvasr.status = 'done'
 LEFT JOIN media_tasks tocr ON tocr.media_sha256 = m.media_sha256 AND tocr.task_type = 'ocr' AND tocr.status = 'done'
 LEFT JOIN media_tasks tdoc ON tdoc.media_sha256 = m.media_sha256 AND tdoc.task_type = 'doc' AND tdoc.status = 'done'
-WHERE m.conversation_id = ? AND m.server_id = ?
-`, convID, serverID)
-	return err
+WHERE m.id = ?
+`, msgID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SyncFTSByMediaSHA refreshes all FTS entries referencing a media asset whose enrichment just completed.
@@ -152,7 +166,7 @@ LEFT JOIN media_tasks tvasr ON tvasr.media_sha256 = m.media_sha256 AND tvasr.tas
 	if runeCount >= 3 {
 		// Quote query for literal trigram phrase search in FTS5
 		ftsQuery := `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
-		sb.WriteString(`JOIN messages_fts f ON f.conversation_id = m.conversation_id AND f.server_id = m.server_id `)
+		sb.WriteString(`JOIN messages_fts f ON f.rowid = m.id `)
 		where = append(where, `messages_fts MATCH ?`)
 		args = append(args, ftsQuery)
 	} else if runeCount > 0 {

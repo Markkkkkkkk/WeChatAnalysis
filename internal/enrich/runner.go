@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/Markkkkkkkk/WeChatAnalysis/internal/media"
 	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
@@ -29,7 +30,7 @@ type RunSummary struct {
 	StoppedEarly   bool
 }
 
-// Run executes pending/failed media enrichment tasks with crash-safe per-item checkpointing.
+// Run executes pending/failed media enrichment tasks with crash-safe checkpointing.
 func Run(
 	ctx context.Context,
 	st *store.Store,
@@ -54,7 +55,7 @@ func Run(
 	}
 	summary.TotalQueued = len(tasks)
 
-	for i, task := range tasks {
+	for i := 0; i < len(tasks); {
 		select {
 		case <-ctx.Done():
 			summary.StoppedEarly = true
@@ -62,14 +63,72 @@ func Run(
 		default:
 		}
 
+		task := tasks[i]
 		prov, ok := providers[task.TaskType]
 		if !ok || prov == nil {
 			summary.SkippedNoProv++
+			i++
 			continue
 		}
 
+		// Use GPU batch inference when supported and no per-item test hook is active.
+		if bp, isBatch := prov.(BatchProvider); isBatch && bp.BatchSize() > 1 && opts.BeforeProcessHook == nil {
+			maxChunk := bp.BatchSize()
+			end := i + 1
+			for end < len(tasks) && end-i < maxChunk && tasks[end].TaskType == task.TaskType {
+				end++
+			}
+			chunk := tasks[i:end]
+			if len(chunk) > 1 {
+				items := make([]BatchItem, len(chunk))
+				for j, t := range chunk {
+					if err := st.MarkTaskRunning(t.MediaSHA256, t.TaskType, prov.Name()); err != nil {
+						return nil, fmt.Errorf("mark task running: %w", err)
+					}
+					items[j] = BatchItem{
+						FilePath: ms.ResolvePath(t.MediaRelPath),
+						OrigName: t.MediaOrigName,
+					}
+				}
+				tStart := time.Now()
+				results, batchErr := bp.ProcessBatch(ctx, items)
+				elapsed := time.Since(tStart)
+				if batchErr != nil {
+					for j, t := range chunk {
+						_ = st.FailTask(t.MediaSHA256, t.TaskType, prov.Name(), batchErr.Error())
+						summary.Failed++
+						if opts.Out != nil {
+							fmt.Fprintf(opts.Out, "[%d/%d] %s FAILED (%s): %v\n", i+j+1, len(tasks), t.TaskType, t.MediaOrigName, batchErr)
+						}
+					}
+				} else {
+					for j, t := range chunk {
+						r := results[j]
+						if r.Err != nil {
+							_ = st.FailTask(t.MediaSHA256, t.TaskType, prov.Name(), r.Err.Error())
+							summary.Failed++
+							if opts.Out != nil {
+								fmt.Fprintf(opts.Out, "[%d/%d] %s FAILED (%s): %v\n", i+j+1, len(tasks), t.TaskType, t.MediaOrigName, r.Err)
+							}
+							continue
+						}
+						if err := st.CompleteTask(t.MediaSHA256, t.TaskType, prov.Name(), r.Result.Text, r.Result.JSON); err != nil {
+							return nil, fmt.Errorf("complete task: %w", err)
+						}
+						summary.Succeeded++
+					}
+					if opts.Out != nil {
+						fmt.Fprintf(opts.Out, "[%d-%d/%d] %s batch=%d done [%.2fs, %.2fs/item]\n",
+							i+1, end, len(tasks), task.TaskType, len(chunk), elapsed.Seconds(), elapsed.Seconds()/float64(len(chunk)))
+					}
+				}
+				i = end
+				continue
+			}
+		}
+
 		if err := st.MarkTaskRunning(task.MediaSHA256, task.TaskType, prov.Name()); err != nil {
-			return summary, fmt.Errorf("mark task running: %w", err)
+			return nil, fmt.Errorf("mark task running: %w", err)
 		}
 
 		if opts.BeforeProcessHook != nil {
@@ -79,24 +138,28 @@ func Run(
 			}
 		}
 
+		tStart := time.Now()
 		filePath := ms.ResolvePath(task.MediaRelPath)
 		res, procErr := prov.Process(ctx, filePath, task.MediaOrigName)
+		elapsed := time.Since(tStart)
 		if procErr != nil {
 			_ = st.FailTask(task.MediaSHA256, task.TaskType, prov.Name(), procErr.Error())
 			summary.Failed++
 			if opts.Out != nil {
 				fmt.Fprintf(opts.Out, "[%d/%d] %s FAILED (%s): %v\n", i+1, len(tasks), task.TaskType, task.MediaOrigName, procErr)
 			}
+			i++
 			continue
 		}
 
 		if err := st.CompleteTask(task.MediaSHA256, task.TaskType, prov.Name(), res.Text, res.JSON); err != nil {
-			return summary, fmt.Errorf("complete task: %w", err)
+			return nil, fmt.Errorf("complete task: %w", err)
 		}
 		summary.Succeeded++
 		if opts.Out != nil {
-			fmt.Fprintf(opts.Out, "[%d/%d] %s done (%s)\n", i+1, len(tasks), task.TaskType, task.MediaOrigName)
+			fmt.Fprintf(opts.Out, "[%d/%d] %s done (%s) [%.2fs]\n", i+1, len(tasks), task.TaskType, task.MediaOrigName, elapsed.Seconds())
 		}
+		i++
 	}
 
 	return summary, nil

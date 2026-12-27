@@ -1,0 +1,5 @@
+rapidocr-onnxruntime>=1.4.0
+pillow>=10.0.0
+accelerate>=1.0.0
+bitsandbytes>=0.45.0
+qwen-vl-utils>=0.0.8

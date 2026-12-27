@@ -165,7 +165,7 @@ func cmdImport(ctx context.Context, args []string) error {
 	cfgPath := fs.String("config", "config.local.yaml", "path to local config file")
 	input := fs.String("input", "", "input file or directory path (required)")
 	source := fs.String("source", "local", "source device label (e.g. phone, company_pc, home_pc)")
-	format := fs.String("format", "auto", "format: auto|chatlab|chatlab-jsonl|chatlog")
+	format := fs.String("format", "auto", "format: auto|chatlab|chatlab-jsonl|chatlog|moect")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

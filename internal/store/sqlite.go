@@ -36,6 +36,8 @@ func Open(dbPath string) (*Store, error) {
 		"PRAGMA busy_timeout=5000;",
 		"PRAGMA foreign_keys=ON;",
 		"PRAGMA synchronous=NORMAL;",
+		"PRAGMA cache_size=-64000;",
+		"PRAGMA temp_store=MEMORY;",
 	}
 	for _, p := range pragmas {
 		if _, err := db.Exec(p); err != nil {
@@ -245,9 +247,69 @@ ON CONFLICT(media_sha256, task_type) DO NOTHING
 	return err
 }
 
-// UpsertMessagesBatch inserts or merges a batch of messages inside one transaction.
+// RegisterMediaAndTasksBatch inserts/updates media assets and queues media tasks in a single transaction.
+func (s *Store) RegisterMediaAndTasksBatch(ctx context.Context, assets []*model.MediaAsset, tasks [][2]string) error {
+	if len(assets) == 0 && len(tasks) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if len(assets) > 0 {
+		assetStmt, err := tx.PrepareContext(ctx, `
+INSERT INTO media_assets (sha256, kind, ext, rel_path, size_bytes, orig_name, duration_sec, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(sha256) DO UPDATE SET
+	orig_name = CASE WHEN media_assets.orig_name = '' THEN excluded.orig_name ELSE media_assets.orig_name END,
+	duration_sec = MAX(media_assets.duration_sec, excluded.duration_sec)
+`)
+		if err != nil {
+			return err
+		}
+		defer assetStmt.Close()
+		for _, asset := range assets {
+			if _, err := assetStmt.ExecContext(ctx,
+				asset.SHA256, asset.Kind, asset.Ext, asset.RelPath,
+				asset.SizeBytes, asset.OrigName, asset.DurationSec, asset.CreatedAt,
+			); err != nil {
+				return err
+			}
+		}
+	}
+
+	if len(tasks) > 0 {
+		now := time.Now().Unix()
+		taskStmt, err := tx.PrepareContext(ctx, `
+INSERT INTO media_tasks (media_sha256, task_type, status, updated_at)
+VALUES (?, ?, 'pending', ?)
+ON CONFLICT(media_sha256, task_type) DO NOTHING
+`)
+		if err != nil {
+			return err
+		}
+		defer taskStmt.Close()
+		for _, t := range tasks {
+			if _, err := taskStmt.ExecContext(ctx, t[0], t[1], now); err != nil {
+				return err
+			}
+		}
+	}
+
+	return tx.Commit()
+}
+
+// UpsertMessagesBatch inserts or merges a batch of messages inside one transaction and syncs FTS.
 // When merging duplicate (conversation_id, server_id) across devices, richer non-empty fields are preserved.
 func (s *Store) UpsertMessagesBatch(ctx context.Context, msgs []model.Message) (inserted, updated, skipped int64, err error) {
+	return s.UpsertMessagesBatchOpts(ctx, msgs, true)
+}
+
+// UpsertMessagesBatchOpts inserts or merges a batch of messages inside one transaction.
+// Set syncFTS=false during bulk imports and call RebuildFTSIndex once after import finishes.
+func (s *Store) UpsertMessagesBatchOpts(ctx context.Context, msgs []model.Message, syncFTS bool) (inserted, updated, skipped int64, err error) {
 	if len(msgs) == 0 {
 		return 0, 0, 0, nil
 	}
@@ -354,8 +416,8 @@ WHERE id = ?
 	if err := tx.Commit(); err != nil {
 		return 0, 0, 0, err
 	}
-	// Keep FTS index incrementally synced for inserted/updated messages.
-	if inserted > 0 || updated > 0 {
+	// Keep FTS index incrementally synced when requested (disabled during bulk import).
+	if syncFTS && (inserted > 0 || updated > 0) {
 		for _, m := range msgs {
 			_ = s.SyncFTSMessage(m.ConversationID, m.ServerID)
 		}
@@ -399,7 +461,7 @@ WHERE t.status IN (%s) AND t.attempts < ?
 		query += fmt.Sprintf(" AND t.task_type IN (%s)", strings.Join(placeholders, ","))
 	}
 
-	query += " ORDER BY t.updated_at ASC, t.media_sha256 ASC"
+	query += " ORDER BY t.task_type ASC, t.updated_at ASC, t.media_sha256 ASC"
 	if limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d", limit)
 	}
