@@ -1,6 +1,6 @@
 # WeChatAnalysis (`wechat-archive`)
 
-[![CI](https://github.com/jiaohongyan/WeChatAnalysis/actions/workflows/ci.yml/badge.svg)](https://github.com/jiaohongyan/WeChatAnalysis/actions/workflows/ci.yml)
+[![CI](https://github.com/Markkkkkkkk/WeChatAnalysis/actions/workflows/ci.yml/badge.svg)](https://github.com/Markkkkkkkk/WeChatAnalysis/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 一个**纯 Go 单文件、零运行时依赖、代码与隐私数据严格隔离**的微信 4.x 聊天记录归档、跨月全文检索与 AI 深度分析预处理工具。
