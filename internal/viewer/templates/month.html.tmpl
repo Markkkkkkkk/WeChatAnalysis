@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{.ConvName}} - {{.Month}}</title>
+<style>
+  :root { --bg: #ededed; --self: #95ec69; --other: #ffffff; --text: #191919; --muted: #888; --border: #dcdcdc; --accent: #07c160; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+  .topbar { position: sticky; top: 0; z-index: 20; background: #f7f7f7; border-bottom: 1px solid var(--border); padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .topbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .back-btn { text-decoration: none; color: #333; background: #fff; border: 1px solid var(--border); padding: 5px 10px; border-radius: 6px; font-size: 13px; }
+  .title { font-weight: 600; font-size: 16px; }
+  .month-select { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: #fff; font-size: 13px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .search-input { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 13px; width: 200px; }
+  .filter-btn { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-size: 12px; }
+  .filter-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .chat-container { max-width: 900px; margin: 16px auto 60px; padding: 0 14px; }
+  .msg-row { display: flex; flex-direction: column; margin-bottom: 14px; }
+  .msg-row.self { align-items: flex-end; }
+  .msg-row.other { align-items: flex-start; }
+  .msg-row.system { align-items: center; }
+  .msg-meta { font-size: 12px; color: var(--muted); margin: 0 6px 4px; }
+  .bubble { max-width: 75%; padding: 10px 13px; border-radius: 10px; line-height: 1.55; font-size: 14px; word-break: break-word; box-shadow: 0 1px 1px rgba(0,0,0,0.05); }
+  .self .bubble { background: var(--self); }
+  .other .bubble { background: var(--other); }
+  .system .bubble { background: rgba(0,0,0,0.08); color: #555; font-size: 12px; padding: 4px 10px; box-shadow: none; }
+  .quote-tag { font-size: 12px; color: #555; border-left: 3px solid rgba(0,0,0,0.2); padding-left: 8px; margin-bottom: 6px; }
+  .media-img { max-width: 320px; max-height: 320px; border-radius: 6px; cursor: zoom-in; display: block; margin-top: 4px; }
+  audio { max-width: 280px; height: 34px; display: block; margin-top: 4px; }
+  video { max-width: 360px; max-height: 260px; border-radius: 6px; display: block; margin-top: 4px; }
+  .file-card { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.85); border: 1px solid #d9d9d9; padding: 8px 12px; border-radius: 8px; text-decoration: none; color: #191919; margin-top: 4px; }
+  .file-card:hover { border-color: var(--accent); }
+  .enrich-box { margin-top: 6px; padding: 6px 9px; border-radius: 6px; background: rgba(0,0,0,0.05); font-size: 12px; color: #333; white-space: pre-wrap; }
+  .hidden { display: none !important; }
+  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.82); display: none; align-items: center; justify-content: center; z-index: 99; cursor: zoom-out; }
+  #lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 6px; }
+  .count-info { font-size: 12px; color: var(--muted); text-align: center; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-left">
+    <a class="back-btn" href="../index.html">← 返回目录</a>
+    <span class="title">{{.ConvName}}</span>
+    <select class="month-select" onchange="if(this.value) location.href=this.value">
+      {{range .AllMonths}}
+      <option value="{{.}}.html" {{if eq . $.Month}}selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+  </div>
+  <div class="controls">
+    <input id="searchBox" class="search-input" type="search" placeholder="搜索本页消息/转写/OCR..." oninput="applyFilters()">
+    <button class="filter-btn active" data-type="all" onclick="setType('all', this)">全部</button>
+    <button class="filter-btn" data-type="text" onclick="setType('text', this)">文字</button>
+    <button class="filter-btn" data-type="voice" onclick="setType('voice', this)">语音</button>
+    <button class="filter-btn" data-type="image" onclick="setType('image', this)">图片</button>
+    <button class="filter-btn" data-type="video" onclick="setType('video', this)">视频</button>
+    <button class="filter-btn" data-type="file" onclick="setType('file', this)">文件</button>
+    <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+      <input type="checkbox" id="toggleEnrich" {{if .ShowTranscripts}}checked{{end}} onchange="toggleEnrichBoxes()"> AI转写/OCR
+    </label>
+  </div>
+</div>
+
+<div class="chat-container">
+  <div id="countInfo" class="count-info">本月共 {{len .Messages}} 条消息</div>
+  {{range .Messages}}
+  <div class="msg-row {{if eq .Type "system"}}system{{else if .IsSelf}}self{{else}}other{{end}}" data-type="{{.Type}}" data-search="{{.SearchBlob}}">
+    <div class="msg-meta">{{.SenderName}} · {{.TimeFormatted}} · [{{.SourceDevice}}]</div>
+    <div class="bubble">
+      {{if .ReplyToID}}<div class="quote-tag">引用消息: {{.ReplyToID}}</div>{{end}}
+      {{if eq .Type "image"}}
+        {{if .MediaURL}}<img class="media-img" loading="lazy" src="{{.MediaURL}}" alt="{{.MediaOrigName}}" onclick="openLightbox(this.src)">{{end}}
+        {{if .Content}}<div>{{.Content}}</div>{{end}}
+        {{if .OCRText}}<div class="enrich-box"><strong>[图片OCR]</strong> {{.OCRText}}</div>{{end}}
+      {{else if eq .Type "voice"}}
+        <div>🎤 语音 {{if .MediaDurationSec}}({{.MediaDurationSec}}s){{end}}</div>
+        {{if .MediaURL}}<audio controls preload="none" src="{{.MediaURL}}"></audio>{{end}}
+        {{if .ASRText}}<div class="enrich-box"><strong>[语音转写]</strong> {{.ASRText}}</div>{{end}}
+      {{else if eq .Type "video"}}
+        <div>🎬 视频 {{if .MediaDurationSec}}({{.MediaDurationSec}}s){{end}}</div>
+        {{if .MediaURL}}<video controls preload="none" src="{{.MediaURL}}"></video>{{end}}
+        {{if .VideoASRText}}<div class="enrich-box"><strong>[视频音轨转写]</strong> {{.VideoASRText}}</div>{{end}}
+      {{else if eq .Type "file"}}
+        {{if .MediaURL}}
+        <a class="file-card" href="{{.MediaURL}}" target="_blank" download="{{.MediaOrigName}}">
+          <span>📎</span>
+          <span><strong>{{.MediaOrigName}}</strong> ({{.MediaSizeHuman}})</span>
+        </a>
+        {{else}}
+        <div>📎 文件: {{.Content}}</div>
+        {{end}}
+        {{if .DocText}}<div class="enrich-box"><strong>[文档预览]</strong> {{.DocText}}</div>{{end}}
+      {{else}}
+        <div style="white-space:pre-wrap;">{{.Content}}</div>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
+</div>
+
+<div id="lightbox" onclick="this.style.display='none'"><img id="lightboxImg" src="" alt="preview"></div>
+<script>
+let currentType = 'all';
+function setType(t, btn) {
+  currentType = t;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyFilters();
+}
+function applyFilters() {
+  const q = (document.getElementById('searchBox').value || '').trim().toLowerCase();
+  const rows = document.querySelectorAll('.msg-row');
+  let shown = 0;
+  rows.forEach(r => {
+    const rt = r.getAttribute('data-type');
+    const typeOk = currentType === 'all' || rt === currentType || (currentType === 'text' && rt === 'quote');
+    const textOk = !q || (r.getAttribute('data-search') || '').toLowerCase().includes(q);
+    if (typeOk && textOk) { r.classList.remove('hidden'); shown++; }
+    else { r.classList.add('hidden'); }
+  });
+  document.getElementById('countInfo').textContent = '显示 ' + shown + ' / ' + rows.length + ' 条消息';
+}
+function toggleEnrichBoxes() {
+  const show = document.getElementById('toggleEnrich').checked;
+  document.querySelectorAll('.enrich-box').forEach(el => el.classList.toggle('hidden', !show));
+}
+function openLightbox(src) {
+  document.getElementById('lightboxImg').src = src;
+  document.getElementById('lightbox').style.display = 'flex';
+}
+toggleEnrichBoxes();
+</script>
+</body>
+</html>

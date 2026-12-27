@@ -1,0 +1,8 @@
+# Optional GPU ASR dependencies (install in a dedicated conda/venv env, NOT needed for core Go CLI)
+# Install PyTorch CUDA first:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+funasr>=1.1.0
+modelscope>=1.18.0
+soundfile>=0.12.1
+# Optional multilingual alternative:
+# faster-whisper>=1.0.3

@@ -1,0 +1,30 @@
+# Local private data & outputs (NEVER commit!)
+data/
+config.local.yaml
+*.db
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.key
+keys.*
+
+# Build artifacts & caches
+bin/
+dist/
+*.exe
+*.tmp
+*.tmp.*
+
+# Local ML models & Python environments
+models/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

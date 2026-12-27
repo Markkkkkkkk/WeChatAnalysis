@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{.Title}}</title>
+<style>
+  :root { --bg: #f4f5f7; --card: #ffffff; --text: #1f2329; --muted: #646a73; --accent: #07c160; --border: #e5e6eb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+  header { background: #1e2229; color: #fff; padding: 20px 28px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  header .meta { font-size: 13px; color: #b8c0cc; }
+  main { max-width: 960px; margin: 24px auto; padding: 0 16px 48px; }
+  .conv-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .conv-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .conv-title { font-size: 18px; font-weight: 600; }
+  .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #e8f8ef; color: #059e4f; margin-left: 8px; }
+  .conv-meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .months { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .month-link { text-decoration: none; font-size: 13px; padding: 6px 12px; border-radius: 8px; background: #f2f3f5; color: var(--text); border: 1px solid transparent; transition: all 0.15s; }
+  .month-link:hover { background: #e8f8ef; border-color: var(--accent); color: #059e4f; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{.Title}}</h1>
+  <div class="meta">会话数：{{len .Conversations}} · 生成时间：{{.GeneratedAt}} · 离线本地查看（媒体单份零冗余引用）</div>
+</header>
+<main>
+  {{range .Conversations}}
+  {{$slug := .Slug}}
+  <div class="conv-card">
+    <div class="conv-top">
+      <div>
+        <span class="conv-title">{{.Name}}</span>
+        <span class="badge">{{.Kind}}</span>
+      </div>
+      <div class="conv-meta">共 {{.MessageCount}} 条消息 · ID: {{.ID}}</div>
+    </div>
+    <div class="months">
+      {{range .Months}}
+      <a class="month-link" href="{{$slug}}/{{.}}.html">{{.}}</a>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
+</main>
+</body>
+</html>

@@ -1,0 +1,63 @@
+# Copy this file to config.local.yaml (ignored by git) and customize.
+# All local paths are resolved relative to the project root unless absolute.
+
+data_dir: "./data"
+self_ids:
+  - "wxid_me"
+
+adapters:
+  chatlog:
+    base_url: "http://127.0.0.1:5030"
+    timeout_sec: 30
+
+enrich:
+  # Supported ASR providers:
+  #   - funasr         : Highest Chinese accuracy (Paraformer-zh + SenseVoiceSmall emotion/events, GPU)
+  #   - sherpa-onnx    : Zero-Python single-binary Chinese high accuracy (ONNX Paraformer/SenseVoice)
+  #   - faster-whisper : High multilingual accuracy (INT8/INT8_FLOAT16 for 4GB VRAM)
+  #   - whispercpp     : Zero-Python standalone binary (multilingual)
+  #   - openai-api     : Zero-GPU cloud API (OpenAI / SiliconFlow / Groq compatible)
+  #   - mock           : Deterministic built-in mock for offline testing
+  asr:
+    provider: "funasr"
+    mode: "hybrid"                    # paraformer | sensevoice | hybrid (best text + emotion tags)
+    python_bin: "python"
+    worker_script: "./plugins/asr_worker/funasr_worker.py"
+    model: "paraformer-zh"
+    emotion_model: "iic/SenseVoiceSmall"
+    device: "cuda"                    # cuda | cpu | auto
+    max_vram_gb: 4                    # Safe defaults for GTX 1650 4GB VRAM
+    sherpa_bin: ""                    # e.g. "./tools/sherpa-onnx-offline.exe"
+    sherpa_model_dir: ""              # e.g. "./models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue"
+    sherpa_tokens: ""                 # optional; defaults to <sherpa_model_dir>/tokens.txt
+    whispercpp_bin: ""                # e.g. "./tools/whisper-cli.exe"
+    whispercpp_model: ""              # e.g. "./models/ggml-large-v3-turbo-q5_0.bin"
+    api_base_url: "https://api.openai.com/v1"
+    api_key_env: "OPENAI_API_KEY"
+    api_model: "whisper-1"
+
+  # Supported OCR providers: mock | none
+  ocr:
+    provider: "mock"
+    min_image_bytes: 8192             # Skip tiny stickers/icons below 8KB
+
+  doc:
+    enabled: true
+    max_extract_chars: 4000
+
+  video:
+    ffmpeg_bin: "ffmpeg"              # Used to extract audio tracks for video_asr
+
+  concurrency: 1                      # Keep 1 for single 4GB GPU; increase for API/CPU
+  retry_limit: 3
+
+render:
+  title: "WeChat Local Archive"
+  show_transcripts_by_default: true
+
+serve:
+  addr: "127.0.0.1:8080"
+
+export_ai:
+  max_inline_doc_chars: 1200
+  include_media_paths: true

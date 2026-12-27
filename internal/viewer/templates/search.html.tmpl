@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{.Title}} — 全局检索</title>
+<style>
+  :root { --bg: #f4f5f7; --card: #ffffff; --text: #1f2329; --muted: #646a73; --accent: #07c160; --border: #e5e6eb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+  header { background: #1e2229; color: #fff; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header h1 { margin: 0; font-size: 19px; }
+  header a { color: #8ce9b5; text-decoration: none; font-size: 13px; }
+  .search-bar { max-width: 980px; margin: 20px auto 14px; padding: 16px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .search-bar input { flex: 1; min-width: 240px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 14px; }
+  .search-bar select { padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-size: 13px; }
+  .search-bar button { padding: 9px 18px; border-radius: 8px; border: none; background: var(--accent); color: #fff; font-size: 14px; cursor: pointer; font-weight: 600; }
+  .summary { max-width: 980px; margin: 0 auto 12px; padding: 0 6px; font-size: 13px; color: var(--muted); }
+  .results { max-width: 980px; margin: 0 auto 60px; padding: 0 4px; display: flex; flex-direction: column; gap: 10px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .card-head strong { color: var(--text); font-size: 14px; }
+  .ctx-link { text-decoration: none; color: #059e4f; font-weight: 500; }
+  .body { font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  .enrich { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: #f2f8f4; border-left: 3px solid var(--accent); font-size: 13px; }
+  .media-img { max-width: 280px; max-height: 220px; border-radius: 6px; margin-top: 6px; display: block; }
+  audio, video { margin-top: 6px; max-width: 320px; display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{.Title}} · SQLite FTS5 跨月全文检索</h1>
+  <div><a href="/view/index.html">📂 打开离线月度归档视图 →</a></div>
+</header>
+
+<div class="search-bar">
+  <input id="q" type="search" placeholder="输入关键词搜索全库（支持文字、语音转写、情感标签、图片OCR、文档内容）..." onkeydown="if(event.key==='Enter') doSearch()">
+  <select id="conv">
+    <option value="all">全部会话</option>
+    {{range .Conversations}}
+    <option value="{{.ID}}">{{.Name}} ({{.MessageCount}})</option>
+    {{end}}
+  </select>
+  <select id="type">
+    <option value="all">全部类型</option>
+    <option value="text">文字</option>
+    <option value="voice">语音</option>
+    <option value="image">图片</option>
+    <option value="video">视频</option>
+    <option value="file">文件</option>
+  </select>
+  <button onclick="doSearch()">检索</button>
+</div>
+
+<div id="summary" class="summary">准备就绪，输入关键词或直接点击检索查看最新记录。</div>
+<div id="results" class="results"></div>
+
+<script>
+function esc(s) {
+  return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+async function doSearch() {
+  const q = document.getElementById('q').value.trim();
+  const conv = document.getElementById('conv').value;
+  const type = document.getElementById('type').value;
+  const url = `/api/search?q=${encodeURIComponent(q)}&conv=${encodeURIComponent(conv)}&type=${encodeURIComponent(type)}&limit=100`;
+  const t0 = performance.now();
+  const resp = await fetch(url);
+  const data = await resp.json();
+  const dt = (performance.now() - t0).toFixed(1);
+  document.getElementById('summary').textContent = `找到 ${data.total} 条结果（耗时 ${dt} ms）`;
+  const box = document.getElementById('results');
+  if (!data.results || data.results.length === 0) {
+    box.innerHTML = '<div class="card">没有匹配的消息。</div>';
+    return;
+  }
+  box.innerHTML = data.results.map(m => {
+    let mediaHtml = '';
+    if (m.media_url) {
+      if (m.type === 'image') mediaHtml = `<a href="${esc(m.media_url)}" target="_blank"><img class="media-img" src="${esc(m.media_url)}" loading="lazy"></a>`;
+      else if (m.type === 'voice') mediaHtml = `<audio controls preload="none" src="${esc(m.media_url)}"></audio>`;
+      else if (m.type === 'video') mediaHtml = `<video controls preload="none" src="${esc(m.media_url)}"></video>`;
+      else if (m.type === 'file') mediaHtml = `<div style="margin-top:6px;"><a href="${esc(m.media_url)}" target="_blank">📎 ${esc(m.media_orig_name || '下载附件')}</a></div>`;
+    }
+    let enrichHtml = '';
+    if (m.asr_text) enrichHtml += `<div class="enrich"><strong>[语音转写]</strong> ${esc(m.asr_text)}</div>`;
+    if (m.ocr_text) enrichHtml += `<div class="enrich"><strong>[图片OCR]</strong> ${esc(m.ocr_text)}</div>`;
+    if (m.doc_text) enrichHtml += `<div class="enrich"><strong>[文档内容]</strong> ${esc(m.doc_text)}</div>`;
+    if (m.video_asr_text) enrichHtml += `<div class="enrich"><strong>[视频音轨]</strong> ${esc(m.video_asr_text)}</div>`;
+    return `<div class="card">
+      <div class="card-head">
+        <div><strong>${esc(m.sender_name)}</strong> · ${esc(m.time_formatted)} · [${esc(m.type)}] · ${esc(m.source_device)}</div>
+        <a class="ctx-link" href="${esc(m.month_view_url)}">查看 ${esc(m.month)} 上下文 →</a>
+      </div>
+      ${m.content ? `<div class="body">${esc(m.content)}</div>` : ''}
+      ${mediaHtml}
+      ${enrichHtml}
+    </div>`;
+  }).join('');
+}
+doSearch();
+</script>
+</body>
+</html>
