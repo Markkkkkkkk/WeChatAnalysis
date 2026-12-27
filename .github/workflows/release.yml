@@ -38,7 +38,7 @@ jobs:
           for target in "${TARGETS[@]}"; do
             read -r GOOS GOARCH EXT ARCHIVE <<< "$target"
             EXT="${EXT//\'/}"
-            PKG="wechat-archive-${VERSION}-${GOOS}-${GOARCH}"
+            PKG="WeChatAnalysis-${VERSION}-${GOOS}-${GOARCH}"
             STAGE="dist/${PKG}"
             mkdir -p "${STAGE}"
             GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" \
