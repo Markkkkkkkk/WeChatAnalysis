@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/user/wechat-archive/internal/config"
-	"github.com/user/wechat-archive/internal/model"
-	"github.com/user/wechat-archive/internal/store"
-	"github.com/user/wechat-archive/internal/viewer"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/config"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/store"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/viewer"
 )
 
 type ExportOptions struct {

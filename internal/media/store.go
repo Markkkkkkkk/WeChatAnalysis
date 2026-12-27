@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/user/wechat-archive/internal/model"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
 )
 
 // Store manages content-addressed, single-copy, atomically written media assets.

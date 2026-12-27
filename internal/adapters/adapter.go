@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/user/wechat-archive/internal/model"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
 )
 
 const (

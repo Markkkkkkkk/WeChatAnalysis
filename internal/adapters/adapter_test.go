@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/user/wechat-archive/internal/model"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
 )
 
 func TestFetchFromChatlogAPI(t *testing.T) {

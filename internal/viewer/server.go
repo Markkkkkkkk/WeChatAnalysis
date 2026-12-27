@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/user/wechat-archive/internal/config"
-	"github.com/user/wechat-archive/internal/model"
-	"github.com/user/wechat-archive/internal/store"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/config"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/store"
 )
 
 type searchAPIItem struct {

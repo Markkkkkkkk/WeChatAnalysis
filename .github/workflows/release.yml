@@ -42,7 +42,7 @@ jobs:
             STAGE="dist/${PKG}"
             mkdir -p "${STAGE}"
             GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" \
-              -o "${STAGE}/wechat-archive${EXT}" ./cmd/wechat-archive
+              -o "${STAGE}/wechat-analysis${EXT}" ./cmd/wechat-analysis
             cp README.md LICENSE config.example.yaml "${STAGE}/"
             cp -r plugins docs "${STAGE}/"
             if [ "$ARCHIVE" = "zip" ]; then

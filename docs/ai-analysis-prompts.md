@@ -1,6 +1,6 @@
 # AI 深度对话与自我反思分析 Prompt 模板
 
-当你完成 `wechat-archive enrich` 和 `wechat-archive export-ai` 后，会在 `data/ai_ready/<会话名>/` 下生成：
+当你完成 `wechat-analysis enrich` 和 `wechat-analysis export-ai` 后，会在 `data/ai_ready/<会话名>/` 下生成：
 - `README_INDEX.md`（总览与按月索引）
 - `months/YYYY-MM.md`（融合了文字 + 带情绪标签的语音转写 + 图片 OCR + 文档摘要的紧凑时间线）
 - `stats.json`（发言比例、活跃时段、平均/中位回复耗时等量化指标）

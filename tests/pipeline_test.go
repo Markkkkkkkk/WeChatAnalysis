@@ -12,15 +12,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/user/wechat-archive/internal/adapters"
-	"github.com/user/wechat-archive/internal/aiexport"
-	"github.com/user/wechat-archive/internal/config"
-	"github.com/user/wechat-archive/internal/demo"
-	"github.com/user/wechat-archive/internal/enrich"
-	"github.com/user/wechat-archive/internal/media"
-	"github.com/user/wechat-archive/internal/model"
-	"github.com/user/wechat-archive/internal/store"
-	"github.com/user/wechat-archive/internal/viewer"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/adapters"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/aiexport"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/config"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/demo"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/enrich"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/media"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/store"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/viewer"
 )
 
 func TestFullPipelineMergeResumeAndIncremental(t *testing.T) {

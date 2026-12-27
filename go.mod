@@ -1,4 +1,4 @@
-module github.com/user/wechat-archive
+module github.com/Markkkkkkkk/WeChatAnalysis
 
 go 1.22
 

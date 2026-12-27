@@ -1,4 +1,4 @@
-# WeChatAnalysis (`wechat-archive`)
+# WeChatAnalysis (`wechat-analysis`)
 
 [![CI](https://github.com/Markkkkkkkk/WeChatAnalysis/actions/workflows/ci.yml/badge.svg)](https://github.com/Markkkkkkkk/WeChatAnalysis/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -7,7 +7,7 @@
 
 专为 **20GB+ 大体量聊天记录**、**多设备记录无损合并（公司电脑 + 手机 + 家用电脑）**、**断点续传** 和 **双视图输出** 设计：
 - **人类离线查看版 (`data/human_view/`)**：按月分片静态 HTML，仿微信气泡界面，支持搜索、按类型筛选、原位播放语音/视频、点击放大原图与下载附件；直接引用底层单份媒体（零冗余拷贝），20G 也能秒开。
-- **跨月毫秒级全文检索 (`wechat-archive serve`)**：内嵌本地轻量 HTTP 服务 + **SQLite FTS5 (`trigram`) 中文全文索引**，跨年份秒搜文字、语音转写、情感标签、图片 OCR 与文档内容。
+- **跨月毫秒级全文检索 (`wechat-analysis serve`)**：内嵌本地轻量 HTTP 服务 + **SQLite FTS5 (`trigram`) 中文全文索引**，跨年份秒搜文字、语音转写、情感标签、图片 OCR 与文档内容。
 - **AI 分析就绪版 (`data/ai_ready/`)**：把带情感/事件标注的语音转写（FunASR `Paraformer-zh` + `SenseVoiceSmall`）、图片 OCR、文档正文按时间线融合为紧凑的按月 Markdown、`enriched.jsonl` 和 `stats.json`，可选 `--anonymize` 隐私脱敏开关。
 
 ---
@@ -41,29 +41,29 @@
 普通用户可直接从 Releases 下载对应系统（Windows `.exe` / macOS Apple Silicon & Intel / Linux）的单文件压缩包，**无需安装 Go 或任何运行环境**；开发者也可从源码一键编译：
 
 ```powershell
-# 1. 编译纯 Go 单文件（CGO_ENABLED=0，仅 ~12MB）
-go build -trimpath -ldflags="-s -w" -o bin/wechat-archive.exe ./cmd/wechat-archive
+# 1. 编译纯 Go 单文件（CGO_ENABLED=0，仅 ~13MB）
+go build -trimpath -ldflags="-s -w" -o bin/wechat-analysis.exe ./cmd/wechat-analysis
 
 # 2. 初始化本地目录与配置（data/ 与 config.local.yaml 已被 .gitignore 严格屏蔽）
-.\bin\wechat-archive.exe init
+.\bin\wechat-analysis.exe init
 
 # 3. 生成双设备模拟小样本（含重叠消息、各自独有消息、WAV语音、PNG图片、TXT/CSV文件）
-.\bin\wechat-archive.exe demo-gen
+.\bin\wechat-analysis.exe demo-gen
 
 # 4. 导入手机端与公司电脑端数据，验证无损去重合并
-.\bin\wechat-archive.exe import --input data/imports/demo_phone --source phone
-.\bin\wechat-archive.exe import --input data/imports/demo_company_pc --source company_pc
+.\bin\wechat-analysis.exe import --input data/imports/demo_phone --source phone
+.\bin\wechat-analysis.exe import --input data/imports/demo_company_pc --source company_pc
 
 # 5. 运行媒体预处理（支持 --limit 模拟中断，再次运行无缝断点续传）
-.\bin\wechat-archive.exe enrich --asr mock --ocr mock --limit 2
-.\bin\wechat-archive.exe enrich --asr mock --ocr mock
+.\bin\wechat-analysis.exe enrich --asr mock --ocr mock --limit 2
+.\bin\wechat-analysis.exe enrich --asr mock --ocr mock
 
 # 6. 生成人类离线查看版 & AI 分析包（可选 --anonymize 脱敏）
-.\bin\wechat-archive.exe render
-.\bin\wechat-archive.exe export-ai
+.\bin\wechat-analysis.exe render
+.\bin\wechat-analysis.exe export-ai
 
 # 7. 启动本地 SQLite FTS5 跨月全文检索服务（可选）
-.\bin\wechat-archive.exe serve --addr 127.0.0.1:8080
+.\bin\wechat-analysis.exe serve --addr 127.0.0.1:8080
 ```
 
 ---
@@ -88,8 +88,8 @@ go build -trimpath -ldflags="-s -w" -o bin/wechat-archive.exe ./cmd/wechat-archi
 
 1. **多端合并**：手机微信通过 `我 → 设置 → 通用 → 聊天记录迁移与备份 → 迁移 → 迁移到电脑` 将目标对话合并至本机微信（若有多台电脑，也可分别导出后直接用本工具 `import` 按 `server_id` 无损合并）。
 2. **导出结构化数据**：
-   - **WeFlow（推荐支持 4.2.x）**：导出为 `chatlab-jsonl`（流式低内存，适合 20G 大对话），运行 `.\bin\wechat-archive.exe import --input "<导出目录>" --source home_pc`。
-   - **sjzar/chatlog**：启动 `chatlog server` 后运行 `.\bin\wechat-archive.exe pull --url http://127.0.0.1:5030 --talker "<wxid>"`。
+   - **WeFlow（推荐支持 4.2.x）**：导出为 `chatlab-jsonl`（流式低内存，适合 20G 大对话），运行 `.\bin\wechat-analysis.exe import --input "<导出目录>" --source home_pc`。
+   - **sjzar/chatlog**：启动 `chatlog server` 后运行 `.\bin\wechat-analysis.exe pull --url http://127.0.0.1:5030 --talker "<wxid>"`。
 3. **AI 深度自我复盘与关系分析**：参考 [`docs/ai-analysis-prompts.md`](docs/ai-analysis-prompts.md) 的结构化提示词模板。
 
 ---

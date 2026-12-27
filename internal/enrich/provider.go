@@ -21,7 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/user/wechat-archive/internal/config"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/config"
 )
 
 type Result struct {

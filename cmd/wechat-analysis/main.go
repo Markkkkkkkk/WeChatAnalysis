@@ -12,14 +12,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/user/wechat-archive/internal/adapters"
-	"github.com/user/wechat-archive/internal/aiexport"
-	"github.com/user/wechat-archive/internal/config"
-	"github.com/user/wechat-archive/internal/demo"
-	"github.com/user/wechat-archive/internal/enrich"
-	"github.com/user/wechat-archive/internal/media"
-	"github.com/user/wechat-archive/internal/store"
-	"github.com/user/wechat-archive/internal/viewer"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/adapters"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/aiexport"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/config"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/demo"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/enrich"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/media"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/store"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/viewer"
 )
 
 func main() {
@@ -70,10 +70,10 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`wechat-archive — Pure-Go WeChat Local Archive & AI Preparation CLI
+	fmt.Println(`wechat-analysis (WeChatAnalysis) — Pure-Go WeChat Archive, Search & AI Analysis CLI
 
 Usage:
-  wechat-archive <command> [flags]
+  wechat-analysis <command> [flags]
 
 Commands:
   init        Initialize local data directories and config.local.yaml

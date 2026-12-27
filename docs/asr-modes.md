@@ -25,7 +25,7 @@ pip install -r plugins/asr_worker/requirements.txt -i https://pypi.tuna.tsinghua
 
 在 `config.local.yaml` 中将 `enrich.asr.python_bin` 指向该环境的 `python.exe`（如 `D:/soft/miniconda3/envs/wechat-asr/python.exe`），运行：
 ```powershell
-.\bin\wechat-archive.exe enrich --asr funasr --mode hybrid
+.\bin\wechat-analysis.exe enrich --asr funasr --mode hybrid
 ```
 
 ---
@@ -69,5 +69,5 @@ enrich:
 兼容任意 OpenAI `/v1/audio/transcriptions` 协议接口（OpenAI / 硅基流动 SiliconFlow / Groq 等）：
 ```powershell
 $env:OPENAI_API_KEY="sk-xxxx"
-.\bin\wechat-archive.exe enrich --asr openai-api
+.\bin\wechat-analysis.exe enrich --asr openai-api
 ```

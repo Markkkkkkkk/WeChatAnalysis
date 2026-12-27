@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/user/wechat-archive/internal/model"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
 )
 
 type chatlogMessage struct {

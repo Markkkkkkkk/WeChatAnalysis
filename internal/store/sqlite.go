@@ -13,7 +13,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/user/wechat-archive/internal/model"
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
 )
 
 type Store struct {
