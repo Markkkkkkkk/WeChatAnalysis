@@ -103,6 +103,19 @@ go build -trimpath -ldflags="-s -w" -o bin/wechat-analysis.exe ./cmd/wechat-anal
 
 ---
 
+## 双平台自动发版（GitHub Releases + Gitee 发行版）
+
+本仓库已内置 [`.github/workflows/release.yml`](.github/workflows/release.yml) 跨平台编译流水线：
+1. 在 GitHub 仓库 `Settings → Secrets and variables → Actions` 新增一个 Secret：`GITEE_TOKEN`（你的 Gitee 私人令牌，勾选 `projects` 权限）；
+2. 每次发版只需在本地打标签并推送到 Gitee：
+   ```powershell
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+3. Gitee 自动镜像 Tag 到 GitHub → GitHub Actions 免费编译 **Windows / macOS (M芯片 & Intel) / Linux** 四平台单文件压缩包 → **自动同时发布到 GitHub Releases 与 Gitee 发行版**，海内外用户均可满速直下。
+
+---
+
 ## License
 
 [MIT](LICENSE)
