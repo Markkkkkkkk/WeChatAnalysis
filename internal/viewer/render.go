@@ -159,7 +159,7 @@ func RenderAll(cfg *config.Config, st *store.Store, force bool) (*RenderResult, 
 						mediaURL = filepath.ToSlash(filepath.Join("..", "..", "archive", "media", filepath.FromSlash(m.MediaRelPath)))
 					}
 				}
-				searchBlob := strings.Join([]string{m.SenderName, m.Content, m.ASRText, m.OCRText, m.DocText, m.VideoASRText, m.MediaOrigName}, " ")
+				searchBlob := strings.Join([]string{m.SenderName, m.Content, m.ASRText, m.OCRText, m.VisionText, m.DocText, m.VideoASRText, m.VideoVisionText, m.MediaOrigName}, " ")
 				views = append(views, msgView{
 					EnrichedMessage: m,
 					TimeFormatted:   time.Unix(m.Timestamp, 0).Format("2006-01-02 15:04:05"),

@@ -76,6 +76,10 @@
         {{if .MediaURL}}<img class="media-img" loading="lazy" src="{{.MediaURL}}" alt="{{.MediaOrigName}}" onclick="openLightbox(this.src)">{{end}}
         {{if .Content}}<div>{{.Content}}</div>{{end}}
         {{if .OCRText}}<div class="enrich-box"><strong>[图片OCR]</strong> {{.OCRText}}</div>{{end}}
+        {{if .VisionText}}<div class="enrich-box"><strong>[图片视觉理解]</strong> {{.VisionText}}</div>{{end}}
+      {{else if eq .Type "sticker"}}
+        {{if .MediaURL}}<img class="media-img" loading="lazy" src="{{.MediaURL}}" alt="{{.MediaOrigName}}" onclick="openLightbox(this.src)">{{else}}<div>{{.Content}}</div>{{end}}
+        {{if .VisionText}}<div class="enrich-box"><strong>[表情包含义]</strong> {{.VisionText}}</div>{{end}}
       {{else if eq .Type "voice"}}
         <div>🎤 语音 {{if .MediaDurationSec}}({{.MediaDurationSec}}s){{end}}</div>
         {{if .MediaURL}}<audio controls preload="none" src="{{.MediaURL}}"></audio>{{end}}
@@ -83,6 +87,7 @@
       {{else if eq .Type "video"}}
         <div>🎬 视频 {{if .MediaDurationSec}}({{.MediaDurationSec}}s){{end}}</div>
         {{if .MediaURL}}<video controls preload="none" src="{{.MediaURL}}"></video>{{end}}
+        {{if .VideoVisionText}}<div class="enrich-box"><strong>[视频画面]</strong> {{.VideoVisionText}}</div>{{end}}
         {{if .VideoASRText}}<div class="enrich-box"><strong>[视频音轨转写]</strong> {{.VideoASRText}}</div>{{end}}
       {{else if eq .Type "file"}}
         {{if .MediaURL}}

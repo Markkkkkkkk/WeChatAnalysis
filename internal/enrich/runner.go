@@ -2,6 +2,7 @@ package enrich
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"time"
@@ -28,6 +29,38 @@ type RunSummary struct {
 	Failed         int
 	SkippedNoProv  int
 	StoppedEarly   bool
+}
+
+func maybeQueueVisionFromOCR(st *store.Store, providers map[string]Provider, sha256Hex, resultJSON string) {
+	if _, hasVision := providers[model.TaskVision]; !hasVision || resultJSON == "" {
+		return
+	}
+	var meta struct {
+		NeedsVision bool `json:"needs_vision"`
+	}
+	if json.Unmarshal([]byte(resultJSON), &meta) == nil && meta.NeedsVision {
+		_ = st.EnsureMediaTask(sha256Hex, model.TaskVision)
+	}
+}
+
+func buildBatchItem(st *store.Store, ms *media.Store, t model.MediaTask) BatchItem {
+	item := BatchItem{
+		FilePath: ms.ResolvePath(t.MediaRelPath),
+		OrigName: t.MediaOrigName,
+	}
+	if t.TaskType == model.TaskVision || t.TaskType == model.TaskVideoVision {
+		ctxStr, ocrHint, msgType := st.GetMediaContext(t.MediaSHA256)
+		item.Context = ctxStr
+		item.OCRHint = ocrHint
+		if t.TaskType == model.TaskVideoVision {
+			item.Kind = "video_grid"
+		} else if msgType == model.MsgSticker {
+			item.Kind = "sticker"
+		} else {
+			item.Kind = "image"
+		}
+	}
+	return item
 }
 
 // Run executes pending/failed media enrichment tasks with crash-safe checkpointing.
@@ -71,7 +104,7 @@ func Run(
 			continue
 		}
 
-		// Use GPU batch inference when supported and no per-item test hook is active.
+		// Use batch inference when supported and no per-item test hook is active.
 		if bp, isBatch := prov.(BatchProvider); isBatch && bp.BatchSize() > 1 && opts.BeforeProcessHook == nil {
 			maxChunk := bp.BatchSize()
 			end := i + 1
@@ -85,10 +118,7 @@ func Run(
 					if err := st.MarkTaskRunning(t.MediaSHA256, t.TaskType, prov.Name()); err != nil {
 						return nil, fmt.Errorf("mark task running: %w", err)
 					}
-					items[j] = BatchItem{
-						FilePath: ms.ResolvePath(t.MediaRelPath),
-						OrigName: t.MediaOrigName,
-					}
+					items[j] = buildBatchItem(st, ms, t)
 				}
 				tStart := time.Now()
 				results, batchErr := bp.ProcessBatch(ctx, items)
@@ -115,6 +145,9 @@ func Run(
 						if err := st.CompleteTask(t.MediaSHA256, t.TaskType, prov.Name(), r.Result.Text, r.Result.JSON); err != nil {
 							return nil, fmt.Errorf("complete task: %w", err)
 						}
+						if t.TaskType == model.TaskOCR {
+							maybeQueueVisionFromOCR(st, providers, t.MediaSHA256, r.Result.JSON)
+						}
 						summary.Succeeded++
 					}
 					if opts.Out != nil {
@@ -139,8 +172,14 @@ func Run(
 		}
 
 		tStart := time.Now()
-		filePath := ms.ResolvePath(task.MediaRelPath)
-		res, procErr := prov.Process(ctx, filePath, task.MediaOrigName)
+		item := buildBatchItem(st, ms, task)
+		var res *Result
+		var procErr error
+		if cp, ok := prov.(ContextProvider); ok && (task.TaskType == model.TaskVision || task.TaskType == model.TaskVideoVision) {
+			res, procErr = cp.ProcessWithContext(ctx, item)
+		} else {
+			res, procErr = prov.Process(ctx, item.FilePath, item.OrigName)
+		}
 		elapsed := time.Since(tStart)
 		if procErr != nil {
 			_ = st.FailTask(task.MediaSHA256, task.TaskType, prov.Name(), procErr.Error())
@@ -154,6 +193,9 @@ func Run(
 
 		if err := st.CompleteTask(task.MediaSHA256, task.TaskType, prov.Name(), res.Text, res.JSON); err != nil {
 			return nil, fmt.Errorf("complete task: %w", err)
+		}
+		if task.TaskType == model.TaskOCR {
+			maybeQueueVisionFromOCR(st, providers, task.MediaSHA256, res.JSON)
 		}
 		summary.Succeeded++
 		if opts.Out != nil {

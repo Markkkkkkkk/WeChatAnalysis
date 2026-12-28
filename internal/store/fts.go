@@ -29,13 +29,15 @@ SELECT
 	COALESCE(NULLIF(m.sender_name, ''), mb.name, m.sender_id),
 	m.content,
 	COALESCE(tasr.result_text, '') || CASE WHEN COALESCE(tvasr.result_text, '') != '' THEN ' ' || tvasr.result_text ELSE '' END,
-	COALESCE(tocr.result_text, ''),
+	TRIM(COALESCE(tocr.result_text, '') || ' ' || COALESCE(tvis.result_text, '') || ' ' || COALESCE(tvvis.result_text, '')),
 	COALESCE(tdoc.result_text, '')
 FROM messages m
 LEFT JOIN members mb ON mb.conversation_id = m.conversation_id AND mb.id = m.sender_id
 LEFT JOIN media_tasks tasr ON tasr.media_sha256 = m.media_sha256 AND tasr.task_type = 'asr' AND tasr.status = 'done'
 LEFT JOIN media_tasks tvasr ON tvasr.media_sha256 = m.media_sha256 AND tvasr.task_type = 'video_asr' AND tvasr.status = 'done'
 LEFT JOIN media_tasks tocr ON tocr.media_sha256 = m.media_sha256 AND tocr.task_type = 'ocr' AND tocr.status = 'done'
+LEFT JOIN media_tasks tvis ON tvis.media_sha256 = m.media_sha256 AND tvis.task_type = 'vision' AND tvis.status = 'done'
+LEFT JOIN media_tasks tvvis ON tvvis.media_sha256 = m.media_sha256 AND tvvis.task_type = 'video_vision' AND tvvis.status = 'done'
 LEFT JOIN media_tasks tdoc ON tdoc.media_sha256 = m.media_sha256 AND tdoc.task_type = 'doc' AND tdoc.status = 'done'
 `); err != nil {
 		return fmt.Errorf("populate messages_fts: %w", err)
@@ -86,13 +88,15 @@ SELECT
 	COALESCE(NULLIF(m.sender_name, ''), mb.name, m.sender_id),
 	m.content,
 	COALESCE(tasr.result_text, '') || CASE WHEN COALESCE(tvasr.result_text, '') != '' THEN ' ' || tvasr.result_text ELSE '' END,
-	COALESCE(tocr.result_text, ''),
+	TRIM(COALESCE(tocr.result_text, '') || ' ' || COALESCE(tvis.result_text, '') || ' ' || COALESCE(tvvis.result_text, '')),
 	COALESCE(tdoc.result_text, '')
 FROM messages m
 LEFT JOIN members mb ON mb.conversation_id = m.conversation_id AND mb.id = m.sender_id
 LEFT JOIN media_tasks tasr ON tasr.media_sha256 = m.media_sha256 AND tasr.task_type = 'asr' AND tasr.status = 'done'
 LEFT JOIN media_tasks tvasr ON tvasr.media_sha256 = m.media_sha256 AND tvasr.task_type = 'video_asr' AND tvasr.status = 'done'
 LEFT JOIN media_tasks tocr ON tocr.media_sha256 = m.media_sha256 AND tocr.task_type = 'ocr' AND tocr.status = 'done'
+LEFT JOIN media_tasks tvis ON tvis.media_sha256 = m.media_sha256 AND tvis.task_type = 'vision' AND tvis.status = 'done'
+LEFT JOIN media_tasks tvvis ON tvvis.media_sha256 = m.media_sha256 AND tvvis.task_type = 'video_vision' AND tvvis.status = 'done'
 LEFT JOIN media_tasks tdoc ON tdoc.media_sha256 = m.media_sha256 AND tdoc.task_type = 'doc' AND tdoc.status = 'done'
 WHERE m.id = ?
 `, msgID); err != nil {
@@ -151,15 +155,19 @@ SELECT
 	m.reply_to_id, m.source_device,
 	COALESCE(tasr.result_text, ''),
 	COALESCE(tocr.result_text, ''),
+	COALESCE(tvis.result_text, ''),
 	COALESCE(tdoc.result_text, ''),
-	COALESCE(tvasr.result_text, '')
+	COALESCE(tvasr.result_text, ''),
+	COALESCE(tvvis.result_text, '')
 FROM messages m
 LEFT JOIN members mb ON mb.conversation_id = m.conversation_id AND mb.id = m.sender_id
 LEFT JOIN media_assets a ON a.sha256 = m.media_sha256 AND m.media_sha256 != ''
 LEFT JOIN media_tasks tasr ON tasr.media_sha256 = m.media_sha256 AND tasr.task_type = 'asr' AND tasr.status = 'done'
 LEFT JOIN media_tasks tocr ON tocr.media_sha256 = m.media_sha256 AND tocr.task_type = 'ocr' AND tocr.status = 'done'
+LEFT JOIN media_tasks tvis ON tvis.media_sha256 = m.media_sha256 AND tvis.task_type = 'vision' AND tvis.status = 'done'
 LEFT JOIN media_tasks tdoc ON tdoc.media_sha256 = m.media_sha256 AND tdoc.task_type = 'doc' AND tdoc.status = 'done'
 LEFT JOIN media_tasks tvasr ON tvasr.media_sha256 = m.media_sha256 AND tvasr.task_type = 'video_asr' AND tvasr.status = 'done'
+LEFT JOIN media_tasks tvvis ON tvvis.media_sha256 = m.media_sha256 AND tvvis.task_type = 'video_vision' AND tvvis.status = 'done'
 `)
 
 	var where []string
@@ -176,10 +184,12 @@ LEFT JOIN media_tasks tvasr ON tvasr.media_sha256 = m.media_sha256 AND tvasr.tas
 			m.content LIKE ? OR
 			COALESCE(tasr.result_text, '') LIKE ? OR
 			COALESCE(tocr.result_text, '') LIKE ? OR
+			COALESCE(tvis.result_text, '') LIKE ? OR
 			COALESCE(tdoc.result_text, '') LIKE ? OR
-			COALESCE(tvasr.result_text, '') LIKE ?
+			COALESCE(tvasr.result_text, '') LIKE ? OR
+			COALESCE(tvvis.result_text, '') LIKE ?
 		)`)
-		args = append(args, like, like, like, like, like, like)
+		args = append(args, like, like, like, like, like, like, like, like)
 	}
 
 	if convID != "" && convID != "all" {
@@ -213,7 +223,7 @@ LEFT JOIN media_tasks tvasr ON tvasr.media_sha256 = m.media_sha256 AND tvasr.tas
 			&em.Type, &em.Content, &em.MediaSHA256,
 			&em.MediaRelPath, &em.MediaOrigName, &em.MediaSizeBytes,
 			&em.MediaDurationSec, &em.ReplyToID, &em.SourceDevice,
-			&em.ASRText, &em.OCRText, &em.DocText, &em.VideoASRText,
+			&em.ASRText, &em.OCRText, &em.VisionText, &em.DocText, &em.VideoASRText, &em.VideoVisionText,
 		); err != nil {
 			return nil, err
 		}

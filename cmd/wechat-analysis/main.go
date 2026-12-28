@@ -236,8 +236,9 @@ func cmdEnrich(ctx context.Context, args []string) error {
 	cfgPath := fs.String("config", "config.local.yaml", "path to local config file")
 	asrOverride := fs.String("asr", "", "override ASR provider: funasr|sherpa-onnx|faster-whisper|whispercpp|openai-api|mock|none")
 	asrMode := fs.String("mode", "", "override FunASR mode: paraformer|sensevoice|hybrid")
-	ocrOverride := fs.String("ocr", "", "override OCR provider: mock|none")
-	taskTypes := fs.String("types", "", "comma-separated task types (asr,ocr,doc,video_asr)")
+	ocrOverride := fs.String("ocr", "", "override OCR provider: rapidocr|mock|none")
+	visionOverride := fs.String("vision", "", "override Vision VLM provider: vlm|none")
+	taskTypes := fs.String("types", "", "comma-separated task types (asr,ocr,vision,doc,video_asr,video_vision)")
 	limit := fs.Int("limit", 0, "max number of tasks to process in this run (0 = all)")
 	retryFailed := fs.Bool("retry-failed", false, "also retry previously failed tasks")
 	if err := fs.Parse(args); err != nil {
@@ -253,7 +254,18 @@ func cmdEnrich(ctx context.Context, args []string) error {
 	if *asrMode != "" {
 		cfg.Enrich.ASR.Mode = *asrMode
 	}
-	provs, err := enrich.BuildProviders(cfg, *asrOverride, *ocrOverride)
+	if *ocrOverride != "" {
+		cfg.Enrich.OCR.Provider = *ocrOverride
+	}
+	if *visionOverride != "" {
+		cfg.Enrich.Vision.Provider = *visionOverride
+	}
+	if added, bfErr := st.BackfillMediaTasks(cfg); bfErr != nil {
+		return fmt.Errorf("backfill media tasks: %w", bfErr)
+	} else if added > 0 {
+		fmt.Printf("Backfilled %d new media enrichment tasks\n", added)
+	}
+	provs, err := enrich.BuildProvidersWithVision(cfg, *asrOverride, *ocrOverride, *visionOverride)
 	if err != nil {
 		return err
 	}

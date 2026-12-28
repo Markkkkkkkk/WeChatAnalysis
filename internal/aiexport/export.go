@@ -108,8 +108,10 @@ func ExportAllWithOptions(cfg *config.Config, st *store.Store, opts ExportOption
 					msgs[i].Content = anon.MaskText(msgs[i].Content)
 					msgs[i].ASRText = anon.MaskText(msgs[i].ASRText)
 					msgs[i].OCRText = anon.MaskText(msgs[i].OCRText)
+					msgs[i].VisionText = anon.MaskText(msgs[i].VisionText)
 					msgs[i].DocText = anon.MaskText(msgs[i].DocText)
 					msgs[i].VideoASRText = anon.MaskText(msgs[i].VideoASRText)
+					msgs[i].VideoVisionText = anon.MaskText(msgs[i].VideoVisionText)
 				}
 			}
 			allMsgs = append(allMsgs, msgs...)
@@ -121,7 +123,7 @@ func ExportAllWithOptions(cfg *config.Config, st *store.Store, opts ExportOption
 				if m.ASRText != "" {
 					stats.EnrichedVoiceCount++
 				}
-				if m.OCRText != "" {
+				if m.OCRText != "" || m.VisionText != "" {
 					stats.EnrichedImageCount++
 				}
 				if m.DocText != "" {
@@ -240,20 +242,40 @@ func writeMonthMarkdown(path string, conv model.Conversation, month string, msgs
 			}
 			fmt.Fprintf(&sb, "- **%s** `%s` [语音%s | 转写]: %s%s\n", role, tsStr, dur, body, mediaNote)
 		case model.MsgImage:
-			body := m.OCRText
+			var parts []string
+			if m.OCRText != "" {
+				parts = append(parts, m.OCRText)
+			}
+			if m.VisionText != "" {
+				parts = append(parts, m.VisionText)
+			}
+			body := strings.Join(parts, " | ")
 			if body == "" {
 				body = m.Content
 			}
 			if body == "" {
-				body = "(未OCR)"
+				body = "(未识别)"
 			}
-			fmt.Fprintf(&sb, "- **%s** `%s` [图片 | OCR]: %s%s\n", role, tsStr, body, mediaNote)
+			fmt.Fprintf(&sb, "- **%s** `%s` [图片 | 识别]: %s%s\n", role, tsStr, body, mediaNote)
+		case model.MsgSticker:
+			if m.VisionText != "" {
+				fmt.Fprintf(&sb, "- **%s** `%s` [表情包]: %s%s\n", role, tsStr, m.VisionText, mediaNote)
+			} else {
+				fmt.Fprintf(&sb, "- **%s** `%s`: %s%s\n", role, tsStr, strings.ReplaceAll(m.Content, "\n", " "), mediaNote)
+			}
 		case model.MsgVideo:
-			body := m.VideoASRText
-			if body == "" {
-				body = "(未转写)"
+			var parts []string
+			if m.VideoVisionText != "" {
+				parts = append(parts, m.VideoVisionText)
 			}
-			fmt.Fprintf(&sb, "- **%s** `%s` [视频 | 音轨转写]: %s%s\n", role, tsStr, body, mediaNote)
+			if m.VideoASRText != "" {
+				parts = append(parts, "音轨:"+m.VideoASRText)
+			}
+			body := strings.Join(parts, " | ")
+			if body == "" {
+				body = "(未解析)"
+			}
+			fmt.Fprintf(&sb, "- **%s** `%s` [视频 | 解析]: %s%s\n", role, tsStr, body, mediaNote)
 		case model.MsgFile:
 			excerpt := truncateRunes(strings.ReplaceAll(m.DocText, "\n", " "), cfg.ExportAI.MaxInlineDocChars)
 			if excerpt == "" {

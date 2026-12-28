@@ -13,10 +13,12 @@ const (
 )
 
 const (
-	TaskASR      = "asr"
-	TaskOCR      = "ocr"
-	TaskDoc      = "doc"
-	TaskVideoASR = "video_asr"
+	TaskASR         = "asr"
+	TaskOCR         = "ocr"
+	TaskVision      = "vision"
+	TaskDoc         = "doc"
+	TaskVideoASR    = "video_asr"
+	TaskVideoVision = "video_vision"
 )
 
 const (
@@ -63,11 +65,13 @@ type Message struct {
 
 type EnrichedMessage struct {
 	Message
-	IsSelf       bool   `json:"is_self"`
-	ASRText      string `json:"asr_text,omitempty"`
-	OCRText      string `json:"ocr_text,omitempty"`
-	DocText      string `json:"doc_text,omitempty"`
-	VideoASRText string `json:"video_asr_text,omitempty"`
+	IsSelf          bool   `json:"is_self"`
+	ASRText         string `json:"asr_text,omitempty"`
+	OCRText         string `json:"ocr_text,omitempty"`
+	VisionText      string `json:"vision_text,omitempty"`
+	DocText         string `json:"doc_text,omitempty"`
+	VideoASRText    string `json:"video_asr_text,omitempty"`
+	VideoVisionText string `json:"video_vision_text,omitempty"`
 }
 
 type MediaAsset struct {

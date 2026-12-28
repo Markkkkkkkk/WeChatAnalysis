@@ -32,12 +32,13 @@ type ChatlogAdapterConfig struct {
 }
 
 type EnrichConfig struct {
-	ASR         ASRConfig   `yaml:"asr"`
-	OCR         OCRConfig   `yaml:"ocr"`
-	Doc         DocConfig   `yaml:"doc"`
-	Video       VideoConfig `yaml:"video"`
-	Concurrency int         `yaml:"concurrency"`
-	RetryLimit  int         `yaml:"retry_limit"`
+	ASR         ASRConfig    `yaml:"asr"`
+	OCR         OCRConfig    `yaml:"ocr"`
+	Vision      VisionConfig `yaml:"vision"`
+	Doc         DocConfig    `yaml:"doc"`
+	Video       VideoConfig  `yaml:"video"`
+	Concurrency int          `yaml:"concurrency"`
+	RetryLimit  int          `yaml:"retry_limit"`
 }
 
 type ASRConfig struct {
@@ -62,6 +63,17 @@ type ASRConfig struct {
 type OCRConfig struct {
 	Provider      string `yaml:"provider"`
 	MinImageBytes int64  `yaml:"min_image_bytes"`
+	PythonBin     string `yaml:"python_bin"`
+	WorkerScript  string `yaml:"worker_script"`
+	Workers       int    `yaml:"workers"`
+}
+
+type VisionConfig struct {
+	Provider     string `yaml:"provider"` // vlm | none
+	PythonBin    string `yaml:"python_bin"`
+	WorkerScript string `yaml:"worker_script"`
+	Model        string `yaml:"model"`
+	Device       string `yaml:"device"`
 }
 
 type DocConfig struct {
@@ -110,6 +122,16 @@ func DefaultConfig() *Config {
 			OCR: OCRConfig{
 				Provider:      "mock",
 				MinImageBytes: 8192,
+				PythonBin:     "python",
+				WorkerScript:  "./plugins/vision_worker/ocr_worker.py",
+				Workers:       4,
+			},
+			Vision: VisionConfig{
+				Provider:     "none",
+				PythonBin:    "python",
+				WorkerScript: "./plugins/vision_worker/vlm_worker.py",
+				Model:        "Qwen/Qwen2-VL-2B-Instruct",
+				Device:       "cuda",
 			},
 			Doc: DocConfig{
 				Enabled:         true,
@@ -176,6 +198,27 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Enrich.ASR.EmotionModel == "" {
 		cfg.Enrich.ASR.EmotionModel = "iic/SenseVoiceSmall"
+	}
+	if cfg.Enrich.OCR.Workers <= 0 {
+		cfg.Enrich.OCR.Workers = 4
+	}
+	if cfg.Enrich.OCR.PythonBin == "" {
+		cfg.Enrich.OCR.PythonBin = cfg.Enrich.ASR.PythonBin
+	}
+	if cfg.Enrich.OCR.WorkerScript == "" {
+		cfg.Enrich.OCR.WorkerScript = "./plugins/vision_worker/ocr_worker.py"
+	}
+	if cfg.Enrich.Vision.PythonBin == "" {
+		cfg.Enrich.Vision.PythonBin = cfg.Enrich.ASR.PythonBin
+	}
+	if cfg.Enrich.Vision.WorkerScript == "" {
+		cfg.Enrich.Vision.WorkerScript = "./plugins/vision_worker/vlm_worker.py"
+	}
+	if cfg.Enrich.Vision.Model == "" {
+		cfg.Enrich.Vision.Model = "Qwen/Qwen2-VL-2B-Instruct"
+	}
+	if cfg.Enrich.Vision.Device == "" {
+		cfg.Enrich.Vision.Device = "cuda"
 	}
 	return cfg, nil
 }

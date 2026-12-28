@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/Markkkkkkkk/WeChatAnalysis/internal/config"
 	"github.com/Markkkkkkkk/WeChatAnalysis/internal/model"
 )
 
@@ -603,15 +605,19 @@ SELECT
 	m.reply_to_id, m.source_device,
 	COALESCE(tasr.result_text, ''),
 	COALESCE(tocr.result_text, ''),
+	COALESCE(tvis.result_text, ''),
 	COALESCE(tdoc.result_text, ''),
-	COALESCE(tvasr.result_text, '')
+	COALESCE(tvasr.result_text, ''),
+	COALESCE(tvvis.result_text, '')
 FROM messages m
 LEFT JOIN members mb ON mb.conversation_id = m.conversation_id AND mb.id = m.sender_id
 LEFT JOIN media_assets a ON a.sha256 = m.media_sha256 AND m.media_sha256 != ''
 LEFT JOIN media_tasks tasr ON tasr.media_sha256 = m.media_sha256 AND tasr.task_type = 'asr' AND tasr.status = 'done'
 LEFT JOIN media_tasks tocr ON tocr.media_sha256 = m.media_sha256 AND tocr.task_type = 'ocr' AND tocr.status = 'done'
+LEFT JOIN media_tasks tvis ON tvis.media_sha256 = m.media_sha256 AND tvis.task_type = 'vision' AND tvis.status = 'done'
 LEFT JOIN media_tasks tdoc ON tdoc.media_sha256 = m.media_sha256 AND tdoc.task_type = 'doc' AND tdoc.status = 'done'
 LEFT JOIN media_tasks tvasr ON tvasr.media_sha256 = m.media_sha256 AND tvasr.task_type = 'video_asr' AND tvasr.status = 'done'
+LEFT JOIN media_tasks tvvis ON tvvis.media_sha256 = m.media_sha256 AND tvvis.task_type = 'video_vision' AND tvvis.status = 'done'
 WHERE m.conversation_id = ? AND m.month = ?
 ORDER BY m.timestamp ASC, m.seq ASC, m.id ASC
 `, convID, month)
@@ -630,7 +636,7 @@ ORDER BY m.timestamp ASC, m.seq ASC, m.id ASC
 			&em.Type, &em.Content, &em.MediaSHA256,
 			&em.MediaRelPath, &em.MediaOrigName, &em.MediaSizeBytes,
 			&em.MediaDurationSec, &em.ReplyToID, &em.SourceDevice,
-			&em.ASRText, &em.OCRText, &em.DocText, &em.VideoASRText,
+			&em.ASRText, &em.OCRText, &em.VisionText, &em.DocText, &em.VideoASRText, &em.VideoVisionText,
 		); err != nil {
 			return nil, err
 		}
@@ -648,11 +654,157 @@ func (s *Store) GetMonthContentHash(convID, month string) (string, error) {
 	}
 	h := sha256.New()
 	for _, m := range msgs {
-		fmt.Fprintf(h, "%s|%d|%s|%s|%s|%s|%s|%s|%s|%s\n",
+		fmt.Fprintf(h, "%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n",
 			m.ServerID, m.Timestamp, m.SenderID, m.Type, m.Content,
-			m.MediaSHA256, m.ASRText, m.OCRText, m.DocText, m.VideoASRText)
+			m.MediaSHA256, m.ASRText, m.OCRText, m.VisionText, m.DocText, m.VideoASRText, m.VideoVisionText)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// GetMediaContext retrieves surrounding chat messages (+/-2 within +/-15 min) and any existing
+// video_asr or short_ocr hints for a media asset to ground visual understanding in conversation context.
+func (s *Store) GetMediaContext(sha256Hex string) (contextStr string, ocrHint string, msgType string) {
+	var convID string
+	var ts int64
+	var mType string
+	err := s.db.QueryRow(`
+SELECT conversation_id, timestamp, type
+FROM messages
+WHERE media_sha256 = ?
+ORDER BY timestamp ASC, id ASC
+LIMIT 1
+`, sha256Hex).Scan(&convID, &ts, &mType)
+	if err != nil {
+		return "", "", ""
+	}
+	msgType = mType
+
+	var parts []string
+	// Neighboring text/ASR messages within +/-15 minutes
+	rows, err := s.db.Query(`
+SELECT COALESCE(NULLIF(m.sender_name, ''), mb.name, m.sender_id),
+       m.type, m.content, COALESCE(tasr.result_text, '')
+FROM messages m
+LEFT JOIN members mb ON mb.conversation_id = m.conversation_id AND mb.id = m.sender_id
+LEFT JOIN media_tasks tasr ON tasr.media_sha256 = m.media_sha256 AND tasr.task_type = 'asr' AND tasr.status = 'done'
+WHERE m.conversation_id = ?
+  AND m.timestamp BETWEEN ? AND ?
+  AND m.media_sha256 != ?
+  AND (m.type IN ('text', 'quote') OR COALESCE(tasr.result_text, '') != '')
+ORDER BY ABS(m.timestamp - ?) ASC
+LIMIT 4
+`, convID, ts-900, ts+900, sha256Hex, ts)
+	if err == nil {
+		for rows.Next() {
+			var sender, t, content, asr string
+			if rows.Scan(&sender, &t, &content, &asr) == nil {
+				body := strings.TrimSpace(content)
+				if asr != "" {
+					body = asr
+				}
+				body = strings.ReplaceAll(body, "\n", " ")
+				runes := []rune(body)
+				if len(runes) > 50 {
+					body = string(runes[:50]) + "…"
+				}
+				if body != "" {
+					parts = append(parts, sender+": "+body)
+				}
+			}
+		}
+		rows.Close()
+	}
+
+	// Include existing video_asr transcript if this is a video
+	var vidASR string
+	if s.db.QueryRow(`SELECT result_text FROM media_tasks WHERE media_sha256 = ? AND task_type = 'video_asr' AND status = 'done'`, sha256Hex).Scan(&vidASR) == nil {
+		vidASR = strings.TrimSpace(vidASR)
+		if vidASR != "" && vidASR != "(无音轨视频)" {
+			r := []rune(vidASR)
+			if len(r) > 90 {
+				vidASR = string(r[:90]) + "…"
+			}
+			parts = append(parts, "音轨转写: "+vidASR)
+		}
+	}
+
+	// Include any short_ocr hint from completed ocr task
+	var ocrJSON string
+	if s.db.QueryRow(`SELECT result_json FROM media_tasks WHERE media_sha256 = ? AND task_type = 'ocr' AND status = 'done'`, sha256Hex).Scan(&ocrJSON) == nil && ocrJSON != "" {
+		var obj struct {
+			ShortOCR string `json:"short_ocr"`
+		}
+		if json.Unmarshal([]byte(ocrJSON), &obj) == nil {
+			ocrHint = strings.TrimSpace(obj.ShortOCR)
+		}
+	}
+
+	contextStr = strings.Join(parts, " | ")
+	return contextStr, ocrHint, msgType
+}
+
+// BackfillMediaTasks idempotently queues ocr/vision/video_vision tasks for already-imported media
+// when new enrich providers are enabled in config after import.
+func (s *Store) BackfillMediaTasks(cfg *config.Config) (int64, error) {
+	now := time.Now().Unix()
+	var added int64
+
+	if cfg.Enrich.OCR.Provider != "" && cfg.Enrich.OCR.Provider != "none" {
+		minBytes := cfg.Enrich.OCR.MinImageBytes
+		if cfg.Enrich.OCR.Provider == "mock" {
+			minBytes = 0
+		}
+		res, err := s.db.Exec(`
+INSERT INTO media_tasks (media_sha256, task_type, status, updated_at)
+SELECT DISTINCT m.media_sha256, 'ocr', 'pending', ?
+FROM messages m
+JOIN media_assets a ON a.sha256 = m.media_sha256
+WHERE m.type = 'image' AND m.media_sha256 != '' AND a.size_bytes >= ?
+ON CONFLICT(media_sha256, task_type) DO NOTHING
+`, now, minBytes)
+		if err != nil {
+			return added, err
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			added += n
+		}
+	}
+
+	if cfg.Enrich.Vision.Provider != "" && cfg.Enrich.Vision.Provider != "none" {
+		// Stickers go straight to vision
+		res, err := s.db.Exec(`
+INSERT INTO media_tasks (media_sha256, task_type, status, updated_at)
+SELECT DISTINCT m.media_sha256, 'vision', 'pending', ?
+FROM messages m
+JOIN media_assets a ON a.sha256 = m.media_sha256
+WHERE m.type = 'sticker' AND m.media_sha256 != ''
+ON CONFLICT(media_sha256, task_type) DO NOTHING
+`, now)
+		if err != nil {
+			return added, err
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			added += n
+		}
+
+		// Videos queue video_vision
+		res, err = s.db.Exec(`
+INSERT INTO media_tasks (media_sha256, task_type, status, updated_at)
+SELECT DISTINCT m.media_sha256, 'video_vision', 'pending', ?
+FROM messages m
+JOIN media_assets a ON a.sha256 = m.media_sha256
+WHERE m.type = 'video' AND m.media_sha256 != ''
+ON CONFLICT(media_sha256, task_type) DO NOTHING
+`, now)
+		if err != nil {
+			return added, err
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			added += n
+		}
+	}
+
+	return added, nil
 }
 
 func (s *Store) GetRenderState(target, convID, month string) (string, error) {

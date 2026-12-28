@@ -64,7 +64,6 @@ jobs:
             dist/SHA256SUMS.txt
 
       - name: Sync Release & Binaries to Gitee Releases
-        if: ${{ secrets.GITEE_TOKEN != '' }}
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           GITEE_OWNER: markk
@@ -72,6 +71,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          if [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "GITEE_TOKEN secret is not set; skipping Gitee Releases sync."
+            exit 0
+          fi
           API="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases"
           BODY="WeChatAnalysis ${TAG} — 跨平台纯 Go 单文件发布（Windows / macOS / Linux），由 GitHub Actions 自动构建并同步至 Gitee 发行版。"
 
@@ -83,9 +86,9 @@ jobs:
             -F "body=${BODY}" \
             -F "target_commitish=main" || true)
 
-          RELEASE_ID=$(echo "${CREATE_RESP}" | jq -r '.id // empty')
+          RELEASE_ID=$(echo "${CREATE_RESP}" | jq -r '.id // empty' 2>/dev/null || true)
           if [ -z "${RELEASE_ID}" ]; then
-            RELEASE_ID=$(curl -sS "${API}/tags/${TAG}?access_token=${GITEE_TOKEN}" | jq -r '.id // empty')
+            RELEASE_ID=$(curl -sS "${API}/tags/${TAG}?access_token=${GITEE_TOKEN}" | jq -r '.id // empty' 2>/dev/null || true)
           fi
           if [ -z "${RELEASE_ID}" ]; then
             echo "Failed to create or fetch Gitee release for tag ${TAG}: ${CREATE_RESP}"

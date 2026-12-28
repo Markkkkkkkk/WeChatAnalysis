@@ -38,6 +38,9 @@ type Provider interface {
 type BatchItem struct {
 	FilePath string
 	OrigName string
+	Kind     string
+	Context  string
+	OCRHint  string
 }
 
 type BatchItemResult struct {
@@ -45,7 +48,13 @@ type BatchItemResult struct {
 	Err    error
 }
 
-// BatchProvider is an optional interface for GPU workers that process multiple items in one forward pass.
+// ContextProvider is an optional interface for providers that accept conversation context and hints.
+type ContextProvider interface {
+	Provider
+	ProcessWithContext(ctx context.Context, item BatchItem) (*Result, error)
+}
+
+// BatchProvider is an optional interface for GPU/CPU-pool workers that process multiple items per call.
 type BatchProvider interface {
 	Provider
 	BatchSize() int
@@ -177,23 +186,36 @@ func NewJSONLWorkerProvider(name, pythonBin, scriptPath string, extraArgs []stri
 func (p *JSONLWorkerProvider) Name() string { return p.providerName }
 
 func (p *JSONLWorkerProvider) BatchSize() int {
-	if p.providerName == "funasr" {
+	switch p.providerName {
+	case "funasr":
 		return 8
+	case "rapidocr":
+		return 16
+	case "vlm":
+		return 4
+	default:
+		return 1
 	}
-	return 1
+}
+
+func (p *JSONLWorkerProvider) ProcessWithContext(ctx context.Context, item BatchItem) (*Result, error) {
+	res, err := p.ProcessBatch(ctx, []BatchItem{item})
+	if err != nil {
+		return nil, err
+	}
+	if len(res) == 0 {
+		return nil, fmt.Errorf("empty worker response")
+	}
+	return res[0].Result, res[0].Err
 }
 
 func (p *JSONLWorkerProvider) ProcessBatch(ctx context.Context, items []BatchItem) ([]BatchItemResult, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
-	if len(items) == 1 || p.BatchSize() <= 1 {
-		out := make([]BatchItemResult, len(items))
-		for i, it := range items {
-			res, err := p.Process(ctx, it.FilePath, it.OrigName)
-			out[i] = BatchItemResult{Result: res, Err: err}
-		}
-		return out, nil
+	if len(items) == 1 && items[0].Kind == "" && items[0].Context == "" && items[0].OCRHint == "" {
+		res, err := p.Process(ctx, items[0].FilePath, items[0].OrigName)
+		return []BatchItemResult{{Result: res, Err: err}}, nil
 	}
 
 	p.mu.Lock()
@@ -208,10 +230,20 @@ func (p *JSONLWorkerProvider) ProcessBatch(ctx context.Context, items []BatchIte
 		if err != nil {
 			absPath = it.FilePath
 		}
-		payloadItems[i] = map[string]string{
+		m := map[string]string{
 			"path":      absPath,
 			"orig_name": it.OrigName,
 		}
+		if it.Kind != "" {
+			m["kind"] = it.Kind
+		}
+		if it.Context != "" {
+			m["context"] = it.Context
+		}
+		if it.OCRHint != "" {
+			m["ocr_hint"] = it.OCRHint
+		}
+		payloadItems[i] = m
 	}
 	reqBytes, _ := json.Marshal(map[string]any{"items": payloadItems})
 	if _, err := p.stdin.Write(append(reqBytes, '\n')); err != nil {
@@ -531,8 +563,59 @@ func (v *VideoASRProvider) Process(ctx context.Context, filePath, origName strin
 	return v.ASR.Process(ctx, tmpWav, origName)
 }
 
-// BuildProviders creates the configured provider map for asr, ocr, doc, and video_asr.
+// --- Video Keyframe Storyboard + Vision Wrapper ---
+
+type VideoVisionProvider struct {
+	FFmpegBin string
+	Vision    Provider
+}
+
+func (v *VideoVisionProvider) Name() string { return "video+" + v.Vision.Name() }
+func (v *VideoVisionProvider) Close() error { return nil }
+func (v *VideoVisionProvider) Process(ctx context.Context, filePath, origName string) (*Result, error) {
+	return v.ProcessWithContext(ctx, BatchItem{FilePath: filePath, OrigName: origName, Kind: "video_grid"})
+}
+
+func (v *VideoVisionProvider) ProcessWithContext(ctx context.Context, item BatchItem) (*Result, error) {
+	ffmpeg := v.FFmpegBin
+	if ffmpeg == "" {
+		ffmpeg = "ffmpeg"
+	}
+	tmpGrid := filepath.Join(os.TempDir(), fmt.Sprintf("wechat_archive_grid_%d.jpg", time.Now().UnixNano()))
+	defer os.Remove(tmpGrid)
+
+	// Extract up to 4 evenly-spaced frames into a 2x2 storyboard grid; fallback to first frame if very short.
+	vf := "select='not(mod(n,15))',scale=336:336:force_original_aspect_ratio=decrease,pad=336:336:(ow-iw)/2:(oh-ih)/2,tile=2x2"
+	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", item.FilePath, "-vf", vf, "-frames:v", "1", "-q:v", "3", tmpGrid)
+	_ = cmd.Run()
+
+	if info, err := os.Stat(tmpGrid); err != nil || info.Size() == 0 {
+		// Fallback for ultra-short videos (< 45 frames): extract 1st frame directly
+		cmd2 := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", item.FilePath, "-frames:v", "1", "-q:v", "3", tmpGrid)
+		if out, err2 := cmd2.CombinedOutput(); err2 != nil {
+			return nil, fmt.Errorf("ffmpeg extract video keyframes failed: %w (%s)", err2, strings.TrimSpace(string(out)))
+		}
+	}
+
+	gridItem := BatchItem{
+		FilePath: tmpGrid,
+		OrigName: item.OrigName,
+		Kind:     "video_grid",
+		Context:  item.Context,
+		OCRHint:  item.OCRHint,
+	}
+	if cp, ok := v.Vision.(ContextProvider); ok {
+		return cp.ProcessWithContext(ctx, gridItem)
+	}
+	return v.Vision.Process(ctx, tmpGrid, item.OrigName)
+}
+
+// BuildProviders creates the configured provider map for asr, ocr, vision, doc, video_asr, and video_vision.
 func BuildProviders(cfg *config.Config, asrOverride, ocrOverride string) (map[string]Provider, error) {
+	return BuildProvidersWithVision(cfg, asrOverride, ocrOverride, "")
+}
+
+func BuildProvidersWithVision(cfg *config.Config, asrOverride, ocrOverride, visionOverride string) (map[string]Provider, error) {
 	asrMode := cfg.Enrich.ASR.Provider
 	if asrOverride != "" {
 		asrMode = asrOverride
@@ -601,10 +684,59 @@ func BuildProviders(cfg *config.Config, asrOverride, ocrOverride string) (map[st
 	switch strings.ToLower(ocrMode) {
 	case "mock":
 		ocrProv = &MockOCRProvider{}
+	case "rapidocr":
+		script := cfg.Enrich.OCR.WorkerScript
+		if script == "" {
+			script = "./plugins/vision_worker/ocr_worker.py"
+		}
+		pyBin := cfg.Enrich.OCR.PythonBin
+		if pyBin == "" {
+			pyBin = cfg.Enrich.ASR.PythonBin
+		}
+		workers := cfg.Enrich.OCR.Workers
+		if workers <= 0 {
+			workers = 4
+		}
+		ocrProv = NewJSONLWorkerProvider("rapidocr", pyBin, script, []string{
+			"--workers", fmt.Sprintf("%d", workers),
+		})
 	case "none", "":
 		ocrProv = nil
 	default:
-		return nil, fmt.Errorf("unknown ocr provider %q (supported: mock, none)", ocrMode)
+		return nil, fmt.Errorf("unknown ocr provider %q (supported: rapidocr, mock, none)", ocrMode)
+	}
+
+	visionMode := cfg.Enrich.Vision.Provider
+	if visionOverride != "" {
+		visionMode = visionOverride
+	}
+	var visionProv Provider
+	switch strings.ToLower(visionMode) {
+	case "vlm":
+		script := cfg.Enrich.Vision.WorkerScript
+		if script == "" {
+			script = "./plugins/vision_worker/vlm_worker.py"
+		}
+		pyBin := cfg.Enrich.Vision.PythonBin
+		if pyBin == "" {
+			pyBin = cfg.Enrich.ASR.PythonBin
+		}
+		modelName := cfg.Enrich.Vision.Model
+		if modelName == "" {
+			modelName = "Qwen/Qwen2-VL-2B-Instruct"
+		}
+		dev := cfg.Enrich.Vision.Device
+		if dev == "" {
+			dev = "cuda"
+		}
+		visionProv = NewJSONLWorkerProvider("vlm", pyBin, script, []string{
+			"--model", modelName,
+			"--device", dev,
+		})
+	case "none", "":
+		visionProv = nil
+	default:
+		return nil, fmt.Errorf("unknown vision provider %q (supported: vlm, none)", visionMode)
 	}
 
 	provs := make(map[string]Provider)
@@ -617,6 +749,13 @@ func BuildProviders(cfg *config.Config, asrOverride, ocrOverride string) (map[st
 	}
 	if ocrProv != nil {
 		provs["ocr"] = ocrProv
+	}
+	if visionProv != nil {
+		provs["vision"] = visionProv
+		provs["video_vision"] = &VideoVisionProvider{
+			FFmpegBin: cfg.Enrich.Video.FFmpegBin,
+			Vision:    visionProv,
+		}
 	}
 	if cfg.Enrich.Doc.Enabled {
 		provs["doc"] = &BuiltinDocProvider{MaxChars: cfg.Enrich.Doc.MaxExtractChars}

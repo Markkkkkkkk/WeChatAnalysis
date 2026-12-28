@@ -183,8 +183,8 @@ func IngestAdapter(
 					pm.Message.MediaSHA256 = asset.SHA256
 					pm.Message.MediaRelPath = asset.RelPath
 
-					// Queue appropriate enrichment task (idempotent: skips if already exists)
-					if taskType := taskTypeForAsset(cfg, pm.Message.Type, asset); taskType != "" {
+					// Queue appropriate enrichment tasks (idempotent: skips if already exists)
+					for _, taskType := range taskTypesForAsset(cfg, pm.Message.Type, asset) {
 						mediaTasks = append(mediaTasks, [2]string{asset.SHA256, taskType})
 						res.TasksQueued++
 					}
@@ -240,25 +240,33 @@ func mediaKindForMsgType(msgType string) string {
 	}
 }
 
-func taskTypeForAsset(cfg *config.Config, msgType string, asset *model.MediaAsset) string {
+func taskTypesForAsset(cfg *config.Config, msgType string, asset *model.MediaAsset) []string {
+	var out []string
+	hasVision := cfg.Enrich.Vision.Provider != "" && cfg.Enrich.Vision.Provider != "none"
 	switch msgType {
 	case model.MsgVoice:
-		return model.TaskASR
+		out = append(out, model.TaskASR)
 	case model.MsgImage:
 		if cfg.Enrich.OCR.Provider != "" && cfg.Enrich.OCR.Provider != "none" {
 			if asset.SizeBytes >= cfg.Enrich.OCR.MinImageBytes || cfg.Enrich.OCR.Provider == "mock" {
-				return model.TaskOCR
+				out = append(out, model.TaskOCR)
 			}
+		} else if hasVision {
+			out = append(out, model.TaskVision)
 		}
-		return ""
+	case model.MsgSticker:
+		if hasVision {
+			out = append(out, model.TaskVision)
+		}
 	case model.MsgFile:
 		if cfg.Enrich.Doc.Enabled {
-			return model.TaskDoc
+			out = append(out, model.TaskDoc)
 		}
-		return ""
 	case model.MsgVideo:
-		return model.TaskVideoASR
-	default:
-		return ""
+		out = append(out, model.TaskVideoASR)
+		if hasVision {
+			out = append(out, model.TaskVideoVision)
+		}
 	}
+	return out
 }
